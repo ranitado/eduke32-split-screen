@@ -292,9 +292,10 @@ extern int32_t CheckMapCorruption(int32_t printfromlev, uint64_t tryfixing);
 extern int32_t fixmaponsave_sprites;
 extern int32_t m32_script_expertmode;  // if true, make read-only vars writable
 
-extern void showsectordata(int16_t sectnum, int16_t small);
-extern void showwalldata(int16_t wallnum, int16_t small);
-extern void showspritedata(int16_t spritenum, int16_t small);
+// (parameter not named "small": rpcndr.h, pulled in by WinRT headers, #defines small as char)
+extern void showsectordata(int16_t sectnum, int16_t smallview);
+extern void showwalldata(int16_t wallnum, int16_t smallview);
+extern void showspritedata(int16_t spritenum, int16_t smallview);
 
 extern void drawsmallabel(const char *text, char col, char backcol, char border, int32_t dax, int32_t day, int32_t daz);
 

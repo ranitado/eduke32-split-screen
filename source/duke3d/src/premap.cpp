@@ -495,9 +495,9 @@ void G_CacheMapData(void)
         }
     }
 
+    // The split-screen mod keeps the loading screen to the map name: no texture count
+    // or progress bar while this runs.
     int cnt = 0;
-    int cntDisplayed = -1;
-    int pctDisplayed = -1;
     int i = 0;
 
     while (cnt < g_precacheCount)
@@ -525,15 +525,6 @@ void G_CacheMapData(void)
                 break;
         }
         i++;
-
-        if (cntDisplayed+(i&7) < cnt-(i&7) && engineFPSLimit(true))
-        {
-            int const percentComplete = min(100, tabledivide32(100 * cntDisplayed, g_precacheCount));
-            cntDisplayed = logapproach(cntDisplayed, cnt);
-            pctDisplayed = logapproach(pctDisplayed, percentComplete);
-            Bsprintf(tempbuf, "Loaded %d%% (%d/%d textures)\n", pctDisplayed, cntDisplayed, g_precacheCount);
-            G_DoLoadScreen(tempbuf, pctDisplayed);
-        }
     }
 
     Bmemset(gotpic, 0, sizeof(gotpic));
@@ -1984,7 +1975,7 @@ int G_EnterLevel(int gameMode)
     int const ssize = ud.screen_size;
     ud.screen_size = 0;
 
-    G_DoLoadScreen("Loading map . . .", -1);
+    G_DoLoadScreen(" ", -1);
     G_UpdateScreenArea();
 #ifdef POLYMER
     G_DeleteAllLights();

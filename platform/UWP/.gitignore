@@ -1,0 +1,13 @@
+/obj/
+/bin/x64/Debug/
+/bin/x64/Release/
+/AppPackages/
+/Generated Files/
+*.pfx
+*.user
+*.appx
+*.msix
+/build.log
+
+# Vendored import library for the UWP SDL2.dll (the root .gitignore ignores *.lib)
+!/lib/x64/SDL2.lib

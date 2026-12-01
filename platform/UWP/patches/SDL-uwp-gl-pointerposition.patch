@@ -1,0 +1,40 @@
+diff --git a/src/core/winrt/SDL_winrtapp_direct3d.cpp b/src/core/winrt/SDL_winrtapp_direct3d.cpp
+index e3f5515..9401f6f 100644
+--- a/src/core/winrt/SDL_winrtapp_direct3d.cpp
++++ b/src/core/winrt/SDL_winrtapp_direct3d.cpp
+@@ -604,8 +604,12 @@ void SDL_WinRTApp::OnWindowActivated(CoreWindow ^ sender, WindowActivatedEventAr
+                property isn't available.
+              */
+ #if (WINAPI_FAMILY != WINAPI_FAMILY_PHONE_APP) || (NTDDI_VERSION >= NTDDI_WINBLUE)
+-            Point cursorPos = WINRT_TransformCursorPosition(window, sender->PointerPosition, TransformToSDLWindowSize);
+-            SDL_SendMouseMotion(window, 0, 0, (int)cursorPos.X, (int)cursorPos.Y);
++            /* PointerPosition throws E_ACCESSDENIED when the app is not in the foreground. */
++            try {
++                Point cursorPos = WINRT_TransformCursorPosition(window, sender->PointerPosition, TransformToSDLWindowSize);
++                SDL_SendMouseMotion(window, 0, 0, (int)cursorPos.X, (int)cursorPos.Y);
++            } catch (Platform::Exception ^) {
++            }
+ #endif
+ 
+             /* TODO, WinRT: see if the Win32 bugfix from https://hg.libsdl.org/SDL/rev/d278747da408 needs to be applied (on window activation) */
+diff --git a/src/video/winrt/SDL_winrtvideo.cpp b/src/video/winrt/SDL_winrtvideo.cpp
+index 72e0c23..71c8654 100644
+--- a/src/video/winrt/SDL_winrtvideo.cpp
++++ b/src/video/winrt/SDL_winrtvideo.cpp
+@@ -577,8 +577,14 @@ WINRT_DetectWindowFlags(SDL_Window *window)
+         // data->coreWindow->PointerPosition is not supported on WinPhone 8.0
+         latestFlags |= SDL_WINDOW_MOUSE_FOCUS;
+ #else
+-        if (data->coreWindow->Visible && data->coreWindow->Bounds.Contains(data->coreWindow->PointerPosition)) {
+-            latestFlags |= SDL_WINDOW_MOUSE_FOCUS;
++        /* PointerPosition throws E_ACCESSDENIED while the app is not in the
++           foreground (e.g. right after launch); an exception escaping here
++           would unwind through SDL_CreateWindow and end the app. */
++        try {
++            if (data->coreWindow->Visible && data->coreWindow->Bounds.Contains(data->coreWindow->PointerPosition)) {
++                latestFlags |= SDL_WINDOW_MOUSE_FOCUS;
++            }
++        } catch (Platform::Exception ^) {
+         }
+ #endif
+     }

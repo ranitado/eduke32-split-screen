@@ -84,7 +84,11 @@ sm_allocator g_sm_heap;
 //
 char *Bgethomedir(void)
 {
-#ifdef _WIN32
+#if defined EDUKE32_UWP
+    // The app's LocalState folder: always writable, survives updates.
+    char const *localFolder = uwp_get_local_folder();
+    return localFolder ? Xstrdup(localFolder) : NULL;
+#elif defined _WIN32
     int32_t loaded = 0;
     auto hShell32 = GetModuleHandle("shell32.dll");
 

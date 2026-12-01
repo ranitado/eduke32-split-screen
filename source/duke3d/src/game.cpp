@@ -7127,7 +7127,7 @@ static const char* dukeVerbosityCallback(loguru::Verbosity verbosity)
 int app_main(int argc, char const* const* argv)
 {
 #ifdef _WIN32
-#ifdef SPLITSCREEN_MOD_HACKS
+#if defined SPLITSCREEN_MOD_HACKS && !defined EDUKE32_UWP
     if (Menu_RunSplitScreenUpdaterMode(argc, argv))
         return 0;
 #endif
@@ -7150,7 +7150,23 @@ int app_main(int argc, char const* const* argv)
 
     G_ExtPreInit(argc, argv);
 
+#ifdef EDUKE32_UWP
+    {
+        // G_ExtPreInit() has normally moved into LocalState already, but if that failed
+        // the current directory is the read-only install folder: always log to
+        // LocalState by absolute path.
+        static char uwpLogPath[BMAX_PATH];
+        char const *const localFolder = uwp_get_local_folder();
+        if (localFolder)
+            Bsnprintf(uwpLogPath, sizeof(uwpLogPath), "%s/" APPBASENAME ".log", localFolder);
+        else
+            Bstrcpy(uwpLogPath, APPBASENAME ".log");
+        engineSetLogFile(uwpLogPath, LOG_GAME_MAX);
+        uwp_install_crash_logging();
+    }
+#else
     engineSetLogFile(APPBASENAME ".log", LOG_GAME_MAX);
+#endif
     engineSetLogVerbosityCallback(dukeVerbosityCallback);
 
 #ifdef __APPLE__
@@ -7279,6 +7295,15 @@ int app_main(int argc, char const* const* argv)
         LOG_F(INFO, "Using config file '%s'.",g_setupFileName);
 
     G_ScanGroups();
+
+#ifdef EDUKE32_UWP
+    // There is no setup window on Xbox to point the user at their game data.
+    if (foundgrps == nullptr)
+        G_GameExit("Duke Nukem 3D game data not found.\n\n"
+                   "Copy your legally owned DUKE3D.GRP (Atomic Edition or 1.3D) to a USB drive, "
+                   "in a folder named DukeSplitScreen (E:\\DukeSplitScreen), or upload it to this app's "
+                   "LocalState folder with the Xbox Device Portal file explorer.");
+#endif
 
 #ifdef STARTUP_SETUP_WINDOW
     if (g_commandSetup || (!Bgetenv("SteamTenfoot") && (readSetup < 0 || (!g_noSetup && (ud.configversion != BYTEVERSION_EDUKE32 || ud.setup.forcesetup)))))

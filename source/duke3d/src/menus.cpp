@@ -44,13 +44,19 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "joystick.h"
 #include "splitscreen.h"
 
-#ifdef _WIN32
+// Desktop Windows only: the online updater, relaunching the exe and the WinMM MIDI
+// device. None of these exist in the UWP (Xbox) build.
+#if defined _WIN32 && !defined EDUKE32_UWP
+# define SPLITSCREEN_DESKTOP_WIN32
+#endif
+
+#ifdef SPLITSCREEN_DESKTOP_WIN32
 # include <cstdio>
 #endif
 
 EDUKE32_NORETURN void app_exit(int returnCode);
 
-#define SPLITSCREEN_MOD_VERSION "v0.6"
+#define SPLITSCREEN_MOD_VERSION "v0.7"
 
 #ifndef __ANDROID__
 droidinput_t droidinput;
@@ -88,7 +94,7 @@ static void Menu_StartConfiguredGame(int32_t skillIndex, int32_t skillSound);
 static void Menu_StartGameWithoutSkill(void);
 static void Menu_StartReplayLevel(void);
 static void Menu_GetCurrentCampaignSecrets(int32_t *secrets, int32_t *maxSecrets);
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
 static void Menu_StartSplitScreenUpdateCheck(void);
 static void Menu_InstallSplitScreenUpdate(void);
 static void Menu_UpdateSplitScreenUpdateCheck(void);
@@ -793,7 +799,7 @@ static MenuOptionSet_t MEOS_DemoRec = MAKE_MENUOPTIONSET( MEOSN_DemoRec, NULL, 0
 static MenuOption_t MEO_GAMESETUP_DEMOREC = MAKE_MENUOPTION( &MF_Redfont, &MEOS_OffOn, &ud.m_recstat );
 static MenuEntry_t ME_GAMESETUP_DEMOREC = MAKE_MENUENTRY( "Record demo:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_GAMESETUP_DEMOREC, Option );
 
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
 static MenuOption_t MEO_GAMESETUP_UPDATES = MAKE_MENUOPTION( &MF_Redfont, &MEOS_NoYes, &ud.config.CheckForUpdates );
 static MenuEntry_t ME_GAMESETUP_UPDATES = MAKE_MENUENTRY( "Online updates:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_GAMESETUP_UPDATES, Option );
 static MenuLink_t MEO_GAMESETUP_CHECKUPDATES = { MENU_UPDATECHECK, MA_None, };
@@ -825,7 +831,7 @@ static MenuEntry_t *MEL_GAMESETUP[] = {
     &ME_GAMESETUP_STARTWIN,
 #endif
     &ME_GAMESETUP_CHEATS,
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     &ME_Space8_Redfont,
     &ME_GAMESETUP_CHECKUPDATES,
     &ME_GAMESETUP_INSTALLUPDATE,
@@ -921,13 +927,13 @@ static MenuOption_t MEO_VIDEOSETUP_BORDERLESS = MAKE_MENUOPTION(&MF_Redfont, &ME
 static MenuEntry_t ME_VIDEOSETUP_BORDERLESS = MAKE_MENUENTRY("Borderless:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_VIDEOSETUP_BORDERLESS, Option);
 
 static char const *MEOSN_VIDEOSETUP_VSYNC[] = { "Adaptive", "Off", "On",
-#if defined _WIN32 && SDL_MAJOR_VERSION >= 2
+#if defined SPLITSCREEN_DESKTOP_WIN32 && SDL_MAJOR_VERSION >= 2
                                                 "KMT",
 #endif
 };
 
 static int32_t MEOSV_VIDEOSETUP_VSYNC[] = { -1, 0, 1,
-#if defined _WIN32 && SDL_MAJOR_VERSION >= 2
+#if defined SPLITSCREEN_DESKTOP_WIN32 && SDL_MAJOR_VERSION >= 2
                                              2,
 #endif
 };
@@ -1665,7 +1671,7 @@ static MenuEntry_t ME_SOUND_ALSADEVICE = MAKE_MENUENTRY( "Device:", &MF_Redfont,
 
 static char const *MEOSN_SOUND_MIDIDRIVER[] = {
     "OPL3 emu.",
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     "Windows MME",
 #endif
     ".sf2 synth",
@@ -1675,7 +1681,7 @@ static char const *MEOSN_SOUND_MIDIDRIVER[] = {
 };
 static int32_t MEOSV_SOUND_MIDIDRIVER[] = {
     ASS_OPL3,
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     ASS_WinMM,
 #endif
     ASS_SF2,
@@ -2206,7 +2212,7 @@ static int32_t Menu_IsAddonEpisodeAvailable(MenuAddonEpisode_t const &addon)
 
 static int32_t Menu_RelaunchWithAddon(int32_t const addonNum, char const * const extraArgs = nullptr)
 {
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     char exePath[BMAX_PATH];
     if (GetModuleFileNameA(nullptr, exePath, ARRAY_SIZE(exePath)) == 0)
         return 0;
@@ -2247,14 +2253,37 @@ static int32_t Menu_RelaunchWithAddon(int32_t const addonNum, char const * const
     CloseHandle(processInfo.hThread);
 
     app_exit(EXIT_SUCCESS);
+#elif defined EDUKE32_UWP
+    // UWP can't start a new process, but it can ask the system to restart the app.
+    // The relaunch state file the callers write first (splitscreen_relaunch.tmp, read
+    // back at startup by G_ReadSplitScreenRelaunchState) carries the add-on and what
+    // to start or load, so no command line is needed.
+    (void)addonNum;
+    (void)extraArgs;
+
+    CONFIG_WriteSetup(0);
+
+    S_StopMusic();
+    S_MusicShutdown();
+    S_SoundShutdown();
+
+    if (uwp_request_restart())
+        return 1;  // the system closes the app and starts it again
+
+    G_ClearSplitScreenRelaunchState();
+    S_SoundStartup();
+    S_MusicStartup();
+    S_ClearSoundLocks();
+    S_RestartMusic();
+    return 0;
 #else
-    UNREFERENCED_PARAMETER(addonNum);
-    UNREFERENCED_PARAMETER(extraArgs);
+    (void)addonNum;
+    (void)extraArgs;
     return 0;
 #endif
 }
 
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
 static char g_updateStatus[128] = "";
 static char g_updateLatestVersion[64] = "";
 static char g_updateDownloadUrl[1024] = "";
@@ -4533,7 +4562,7 @@ static void Menu_Pre(MenuID_t cm)
     }
 
     case MENU_GAMESETUP:
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
         Menu_UpdateSplitScreenUpdateCheck();
         ME_GAMESETUP_INSTALLUPDATE.name = g_updateDownloadThread != nullptr
             ? "Downloading..."
@@ -5061,7 +5090,7 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
         mgametextcenter(origin.x, origin.y + (144<<16), "Activate in-game with Shift-F#");
         break;
 
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     case MENU_GAMESETUP:
         Menu_UpdateSplitScreenUpdateCheck();
         if (g_updateStatus[0] != '\0')
@@ -7026,7 +7055,6 @@ static void Menu_ApplySimpleGameMode(int32_t const mode)
     ud.m_respawn_items = 0;
     ud.m_respawn_inventory = 0;
     ud.m_marker = 0;
-    ud.m_ffire = 1;
     boardfilename[0] = 0;
     currentboardfilename[0] = 0;
 
@@ -7039,7 +7067,6 @@ static void Menu_ApplySimpleGameMode(int32_t const mode)
     case MENU_SIMPLE_GAMEMODE_DUKEMATCH:
         ud.m_coop = 0;
         ud.m_marker = 1;
-        ud.m_ffire = 1;
         ud.m_respawn_items = 1;
         ud.m_respawn_inventory = 1;
         break;
@@ -7653,7 +7680,7 @@ static int32_t Menu_EntryOptionModify(MenuEntry_t *entry, int32_t newOption)
         if ((ps->gm&MODE_GAME))
             G_CloseDemoWrite();
     }
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     else if (entry == &ME_GAMESETUP_UPDATES)
         ud.config.LastUpdateCheck = 0;
 #endif
@@ -10855,7 +10882,7 @@ static void Menu_RunInput_EntryLink_Activate(MenuEntry_t *entry)
         return;
     }
 
-#ifdef _WIN32
+#ifdef SPLITSCREEN_DESKTOP_WIN32
     if (entry == &ME_GAMESETUP_CHECKUPDATES)
     {
         Menu_StartSplitScreenUpdateCheck();

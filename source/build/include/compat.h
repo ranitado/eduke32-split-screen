@@ -503,6 +503,11 @@ defined __x86_64__ || defined __amd64__ || defined _M_X64 || defined _M_IA64 || 
 #if defined(_WIN32)
 # include <direct.h>
 # include <io.h>
+# ifdef EDUKE32_UWP
+// The UWP CRT only declares the underscored names.
+#  define getcwd _getcwd
+#  define chdir _chdir
+# endif
 #else
 # include <unistd.h>
 #endif
@@ -734,7 +739,7 @@ void eduke32_exit_return(int) ATTRIBUTE((noreturn));
 #endif
 
 // do not try and wrap fatal_exit inside another function or you will break its functionality (obviously...)
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
 #define fatal_exit__(x) FatalAppExitA(0, x)
 #else
 #define fatal_exit__(x) do { wm_msgbox("Fatal Error", "%s", x); exit(EXIT_FAILURE); } while(0)
@@ -1276,6 +1281,35 @@ int32_t Bclosedir(BDIR *dir);
 
 char *Bgethomedir(void);
 char *Bgetappdir(void);
+
+#ifdef EDUKE32_UWP
+# ifdef __cplusplus
+extern "C" {
+# endif
+// Implemented in platform/UWP/uwp_main.cpp (C++/CX). UTF-8, no trailing slash.
+char const *uwp_get_local_folder(void);
+char const *uwp_get_install_folder(void);
+// Size in pixels of what the app draws to: the console's video output on Xbox
+// (the size Mesa gives the GL framebuffer), the window's size on Windows. 0 on failure.
+int uwp_get_screen_size(int *w, int *h);
+double uwp_get_refresh_rate(void);
+// Asks the system to restart the app (UWP can't launch processes). 1 if accepted:
+// the app is then closed and started again without arguments.
+int uwp_request_restart(void);
+// Implemented in source/build/src/uwpbits.cpp. Copies the files of srcdir (not its
+// subfolders) that match pattern ("*" if null) into dstdir, unless an identical-size
+// copy is already there. If accept isn't null, a file is only copied when accept,
+// given its path and size, returns nonzero. Returns how many files were copied, or -1
+// if srcdir can't be read.
+int uwp_import_folder(char const *srcdir, char const *dstdir, char const *pattern, int (*accept)(char const *path, uint64_t size));
+// Opens a file for reading through the FromApp API, so that USB drives can be read too.
+// Returns a CRT file descriptor (read/lseek/close), or -1.
+int uwp_open_read(char const *path);
+void uwp_install_crash_logging(void);
+# ifdef __cplusplus
+}
+# endif
+#endif
 
 int32_t Bcorrectfilename(char *filename, int32_t removefn);
 int32_t Bcanonicalisefilename(char *filename, int32_t removefn);

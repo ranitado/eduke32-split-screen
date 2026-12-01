@@ -1,6 +1,6 @@
 # EDuke32 Split-Screen
 
-Fork of EDuke32 adding native 2-4 player split-screen support for Duke Nukem 3D.
+Fork of EDuke32 adding native 2-4 player split-screen support for Duke Nukem 3D, on PC and on Xbox Series X|S (Developer Mode).
 
 <p align="center">
   <img src="docs/images/main-screen-cover.png" alt="EDuke32 Split-Screen title screen" width="820">
@@ -20,7 +20,7 @@ https://voidpoint.io/terminx/eduke32
 
 ## Requirements
 
-- Windows x64.
+- Windows x64, or an Xbox Series X|S in Developer Mode.
 - A legal copy of Duke Nukem 3D.
 - The original game data file, usually named `DUKE3D.GRP`.
 - One gamepad per split-screen player, unless keyboard/mouse is assigned to one player.
@@ -31,12 +31,43 @@ Optional Extra Content packs also require the user to provide their own legal ad
 
 ## Installing the Windows Release
 
-1. Download `eduke32-split-screen-v0.6-windows-x64.zip` from the GitHub release.
+1. Download `eduke32-split-screen-v0.7-windows-x64.zip` from the GitHub release.
 2. Extract it to a new folder.
 3. Copy your legal `DUKE3D.GRP` into that same folder.
 4. Run `eduke32-split-screen.exe`.
 
 Do not copy old `eduke32.cfg` files into the release folder unless you want to keep existing settings. For the intended default controls, start with a fresh config.
+
+## Installing on Xbox Series X|S (Developer Mode)
+
+You need an Xbox in Developer Mode (Dev Home) and a PC on the same network.
+
+1. Download `eduke32-split-screen-v0.7-xbox.zip` from the GitHub release and extract it on the PC.
+   It holds the app (`eduke32-split-screen-v0.7.msix`) and the C++ runtime it needs
+   (`Microsoft.VCLibs.x64.14.00.appx`).
+2. On the Xbox, open **Dev Home**, turn on **Remote Access** (Device Portal) and note the address
+   it shows, for example `https://192.168.1.20:11443`.
+3. Open that address in a browser on the PC (accept the certificate warning). Under
+   **My games & apps** choose **Add**, pick the `.msix`, choose **Next**, add
+   `Microsoft.VCLibs.x64.14.00.appx` as a dependency and choose **Start**.
+4. In Dev Home, select **Duke Nukem 3D Split-Screen**, open **View details** and set
+   **App type** to **Game** (it then gets the console's full graphics power).
+5. Give it your `DUKE3D.GRP`, in either of these ways:
+   - **USB drive:** copy it into a folder named `DukeSplitScreen` on a USB drive, plug the drive
+     into the Xbox and start the game. It copies the file into its own storage the first time,
+     so the drive isn't needed afterwards.
+   - **Device Portal:** start the game once (it will say the game data is missing), then in the
+     Device Portal open **File explorer** → **LocalAppData** → `Ranitado.EDuke32SplitScreen_...` →
+     **LocalState** and upload `DUKE3D.GRP` there.
+
+To update, install the new `.msix` the same way. Settings and saves are kept.
+
+The same `DukeSplitScreen` folder also gives music to
+[Rednukem Split-Screen](https://github.com/ranitado/rednukem-split-screen) (Duke Nukem 64) on Xbox.
+
+Extra Content (Duke Caribbean, Duke It Out in D.C., Nuclear Winter) has not been tested on Xbox
+yet. How the Xbox version is built is described in
+[platform/UWP/README.md](platform/UWP/README.md).
 
 ## Controls
 

@@ -5348,21 +5348,29 @@ extern "C" {
             return -1;
         }
 
+#ifndef EDUKE32_UWP
         timeBeginPeriod(1);
+#endif
         is_enet_initialized = 1;
         return 0;
     }
 
     void enet_deinitialize(void) {
         if (is_enet_initialized) {
+#ifndef EDUKE32_UWP
             timeEndPeriod(1);
+#endif
             WSACleanup();
             is_enet_initialized = 0;
         }
     }
 
     enet_uint64 enet_host_random_seed(void) {
+#ifdef EDUKE32_UWP
+        return (enet_uint64) GetTickCount64();
+#else
         return (enet_uint64) timeGetTime();
+#endif
     }
 
     int enet_address_set_host_ip(ENetAddress *address, char *name) {

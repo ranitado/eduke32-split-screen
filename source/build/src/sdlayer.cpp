@@ -141,8 +141,13 @@ HWND win_gethwnd(void)
     if (SDL_GetWindowWMInfo(sdl_window, &wmInfo) != SDL_TRUE)
         return 0;
 
+#ifdef EDUKE32_UWP
+    // A UWP app has a CoreWindow, not an HWND.
+    return 0;
+#else
     if (wmInfo.subsystem == SDL_SYSWM_WINDOWS)
         return wmInfo.info.win.window;
+#endif
 
     LOG_F(ERROR, "Unknown WM subsystem?!");
 
@@ -173,7 +178,7 @@ int32_t wm_msgbox(const char *name, const char *fmt, ...)
 #if defined EDUKE32_OSX
     auto result = osx_msgbox(name, buf);
     return result;
-#elif defined _WIN32
+#elif defined _WIN32 && !defined EDUKE32_UWP
     MessageBox(win_gethwnd(),buf,name,MB_OK|MB_TASKMODAL);
     return 0;
 #elif defined EDUKE32_TOUCH_DEVICES
@@ -183,6 +188,10 @@ int32_t wm_msgbox(const char *name, const char *fmt, ...)
     puts(buf);
     return 0;
 #else
+# if defined EDUKE32_UWP
+    // The log is the only record of this on the console; the dialog may never be seen.
+    LOG_F(WARNING, "%s: %s", name, buf);
+# endif
 # if defined HAVE_GTK2
     if (gtkbuild_msgbox(name, buf) >= 0)
         return 0;
@@ -220,7 +229,7 @@ int32_t wm_ynbox(const char *name, const char *fmt, ...)
 #if defined EDUKE32_OSX
     auto result = osx_ynbox(name, buf);
     return result;
-#elif defined _WIN32
+#elif defined _WIN32 && !defined EDUKE32_UWP
     auto result = MessageBox(win_gethwnd(),buf,name,MB_YESNO|MB_ICONQUESTION|MB_TASKMODAL);
     return result == IDYES;
 #elif defined EDUKE32_TOUCH_DEVICES
@@ -232,6 +241,9 @@ int32_t wm_ynbox(const char *name, const char *fmt, ...)
     puts("Assuming yes...");
     return 1;
 #else
+# if defined EDUKE32_UWP
+    LOG_F(WARNING, "%s: %s (yes/no)", name, buf);
+# endif
 # if defined HAVE_GTK2
     int ret = gtkbuild_ynbox(name, buf);
     if (ret >= 0)
@@ -450,8 +462,12 @@ void sdlayer_sethints()
 #endif
 }
 
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrevInst, LPSTR lpCmdLine, int nCmdShow)
+#elif defined EDUKE32_UWP
+// platform/UWP/uwp_main.cpp starts this via SDL_WinRTRunApp. Named explicitly because
+// mutex.h defines SDL_MAIN_HANDLED, which stops SDL_main.h from renaming main().
+extern "C" int SDL_main(int argc, char *argv[])
 #elif defined __ANDROID__
 # ifdef __cplusplus
 extern "C" int eduke32_android_main(int argc, char const *argv[]);
@@ -463,7 +479,7 @@ int SDL_main(int argc, char *argv[])
 int main(int argc, char *argv[])
 #endif
 {
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
     char * argvbuf;
     int    argc = windowsGetCommandLine(&argvbuf);
     char * wp   = argvbuf;
@@ -531,7 +547,7 @@ int main(int argc, char *argv[])
     SDL_SetEventFilter(sdlayer_mobilefilter, NULL);
 #endif
 
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
     UNREFERENCED_PARAMETER(hInst);
     UNREFERENCED_PARAMETER(hPrevInst);
     UNREFERENCED_PARAMETER(lpCmdLine);
@@ -1645,6 +1661,24 @@ void videoGetModes(int display)
         }
     }
 
+#ifdef EDUKE32_UWP
+    // UWP always draws to the whole screen, whose size SDL's display list may not
+    // report (DXGI output enumeration fails in app containers): add it explicitly.
+    {
+        int screenw, screenh;
+        if (uwp_get_screen_size(&screenw, &screenh) && SDL_CHECKMODE(screenw, screenh))
+        {
+            SDL_ADDMODE(screenw, screenh, 8, 1);
+# ifdef USE_OPENGL
+            if (!nogl)
+                SDL_ADDMODE(screenw, screenh, 32, 1);
+# endif
+            maxx = max(maxx, screenw);
+            maxy = max(maxy, screenh);
+        }
+    }
+#endif
+
     SDL_CHECKFSMODES(maxx, maxy);
 
     // add windowed modes next
@@ -1958,16 +1992,30 @@ int setvideomode_sdlcommonpost(int32_t x, int32_t y, int32_t c, int32_t fs, int3
     if (displayindex != newdisplayindex || g_windowPos.x + x < 0 || g_windowPos.y + y < 0 || g_windowPos.x > desktopmode.w || g_windowPos.y > desktopmode.h)
         g_windowPosValid = false;
 
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
     if (timingInfo.rateRefresh.uiNumerator && timingInfo.rateRefresh.uiDenominator)
         refreshfreq = (double)timingInfo.rateRefresh.uiNumerator / timingInfo.rateRefresh.uiDenominator;
     else
 #endif
         refreshfreq = desktopmode.refresh_rate;
 
+#ifdef EDUKE32_UWP
+    // SDL's WinRT backend picks the desktop mode with FindClosestMatchingMode and no
+    // rate, so refresh_rate is whatever DXGI matched first (or 0). r_maxfps -1 caps
+    // the frame rate to it, so use the HDMI mode's rate on Xbox, else assume 60Hz.
+    {
+        double const hdmiRate = uwp_get_refresh_rate();
+        if (hdmiRate >= 23.0)
+            refreshfreq = hdmiRate;
+        else if (refreshfreq < 50.0)
+            refreshfreq = 60.0;
+    }
+#endif
+
     int const matchedResolution = (desktopmode.w == x && desktopmode.h == y);
     int const borderless = (r_borderless == 1 || (r_borderless == 2 && matchedResolution)) ? SDL_WINDOW_BORDERLESS : 0;
 
+#ifndef EDUKE32_UWP // UWP apps can't change the display mode; the window is always the whole screen.
     if (fs)
     {
         SDL_DisplayMode dispmode = { 0, x, y, maxrefreshfreq, nullptr }, newmode;
@@ -1988,6 +2036,7 @@ int setvideomode_sdlcommonpost(int32_t x, int32_t y, int32_t c, int32_t fs, int3
                 refreshfreq = newmode.refresh_rate;
         }
     }
+#endif
 
     static double lastrefreshfreq;
 
@@ -2043,6 +2092,22 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
 {
     int32_t regrab = 0, ret;
 
+#ifdef EDUKE32_UWP
+    // UWP/Xbox: SDL's window always covers the whole screen and Mesa sizes the GL
+    // framebuffer to it, so whatever the config asks for, render at that size.
+    {
+        int screenw, screenh;
+        if (uwp_get_screen_size(&screenw, &screenh))
+        {
+            if (screenw != x || screenh != y)
+                VLOG_F(LOG_GFX, "UWP: using the screen size %dx%d instead of %dx%d.", screenw, screenh, x, y);
+            x = screenw;
+            y = screenh;
+        }
+        fs = 1;
+    }
+#endif
+
     ret = setvideomode_sdlcommon(&x, &y, c, fs, &regrab);
 
     if (ret != 1)
@@ -2082,16 +2147,25 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
             int32_t value;
         } sdlayer_gl_attributes[] =
         {
+#ifdef EDUKE32_UWP
+              // Mesa-UWP: ask for a plain legacy context (SDL then calls wglCreateContext
+              // directly instead of going through a temporary context and
+              // wglCreateContextAttribsARB) and let SDL fall back on any pixel format.
+              { SDL_GL_CONTEXT_FLAGS, 0 },
+#else
               { SDL_GL_CONTEXT_FLAGS,
 #ifndef NDEBUG
               SDL_GL_CONTEXT_DEBUG_FLAG |
 #endif
               SDL_GL_CONTEXT_ROBUST_ACCESS_FLAG },
               { SDL_GL_CONTEXT_RESET_NOTIFICATION, SDL_GL_CONTEXT_RESET_LOSE_CONTEXT },
+#endif
               { SDL_GL_DOUBLEBUFFER, 1 },
 
               { SDL_GL_STENCIL_SIZE, 1 },
+#ifndef EDUKE32_UWP
               { SDL_GL_ACCELERATED_VISUAL, 1 },
+#endif
               { SDL_GL_DEPTH_SIZE, 24 },
           };
 

@@ -287,6 +287,11 @@ void COMMON_clearbackground(int numcols, int numrows)
 
 int Paths_ReadRegistryValue(char const * const SubKey, char const * const Value, char * const Output, DWORD * OutputSize)
 {
+#ifdef EDUKE32_UWP
+    // No registry access from a UWP/Xbox app; game data is located by path instead.
+    (void)SubKey; (void)Value; (void)Output; (void)OutputSize;
+    return 0;
+#else
     // KEY_WOW64_32KEY gets us around Wow6432Node on 64-bit builds
     REGSAM const wow64keys[] = { KEY_WOW64_32KEY, KEY_WOW64_64KEY };
 
@@ -307,6 +312,7 @@ int Paths_ReadRegistryValue(char const * const SubKey, char const * const Value,
     }
 
     return 0;
+#endif
 }
 #endif
 

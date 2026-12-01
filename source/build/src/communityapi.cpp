@@ -1,6 +1,6 @@
 // Made possible by the Build Engine linking exception.
 
-#if defined _WIN32 || defined __linux__ || defined EDUKE32_OSX
+#if (defined _WIN32 && !defined EDUKE32_UWP) || defined __linux__ || defined EDUKE32_OSX
 # define VW_ENABLED
 #endif
 

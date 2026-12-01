@@ -82,6 +82,18 @@ int initprintf(const char *f, ...)
 //
 void initputs(const char *buf)
 {
+#ifdef EDUKE32_UWP
+    // There is no start-up window on UWP/Xbox, so the log is the only place
+    // these messages (fatal_exit() among them) can end up.
+    {
+        int len = Bstrlen(buf);
+        while (len > 0 && (buf[len-1] == '\n' || buf[len-1] == '\r'))
+            len--;
+        if (len > 0)
+            LOG_F(INFO, "%.*s", len, buf);
+    }
+#endif
+
     if (!startwin_isopen())
         return;
 

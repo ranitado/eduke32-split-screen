@@ -529,10 +529,18 @@ void CONFIG_SetDefaults(void)
     ud.config.JoystickAimAssist = 1;
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     ud.config.SplitScreenHudStyle = HUD_STYLE_SPLITSCREEN;
+#ifdef EDUKE32_UWP
+    // A console has no keyboard or mouse by default, so the first pad is player 1.
+    ud.config.SplitScreenPlayerInput[0] = SPLITSCREEN_INPUT_GAMEPAD1;
+    ud.config.SplitScreenPlayerInput[1] = SPLITSCREEN_INPUT_GAMEPAD2;
+    ud.config.SplitScreenPlayerInput[2] = SPLITSCREEN_INPUT_GAMEPAD3;
+    ud.config.SplitScreenPlayerInput[3] = SPLITSCREEN_INPUT_GAMEPAD4;
+#else
     ud.config.SplitScreenPlayerInput[0] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
     ud.config.SplitScreenPlayerInput[1] = SPLITSCREEN_INPUT_GAMEPAD1;
     ud.config.SplitScreenPlayerInput[2] = SPLITSCREEN_INPUT_GAMEPAD2;
     ud.config.SplitScreenPlayerInput[3] = SPLITSCREEN_INPUT_GAMEPAD3;
+#endif
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERPROFILES; ++i)
     {
         ud.config.SplitScreenJoystickAimWeight[i] = ud.config.JoystickAimWeight;
@@ -1504,6 +1512,11 @@ int CONFIG_ReadSetup(void)
     SCRIPT_GetNumber(ud.config.scripthandle, "Updates", "LastUpdateCheck", &ud.config.LastUpdateCheck);
 #endif
 
+    // -noffire on the command line wins over the saved setting.
+    if (ud.m_ffire)
+        SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "FriendlyFire", &ud.m_ffire);
+    ud.m_ffire = ud.m_ffire != 0;
+    ud.ffire = ud.m_ffire;
     SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "PerPlayerPickups", &ud.m_weaponsharing);
     ud.m_weaponsharing = ud.m_weaponsharing != 0;
     ud.weaponsharing = ud.m_weaponsharing;
@@ -1744,6 +1757,7 @@ void CONFIG_WriteSetup(uint32_t flags)
     SCRIPT_PutNumber(ud.config.scripthandle, "Updates", "LastUpdateCheck", ud.config.LastUpdateCheck, FALSE, FALSE);
 #endif
 
+    SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "FriendlyFire", ud.m_ffire, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "PerPlayerPickups", ud.m_weaponsharing, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "HudStyle", ud.config.SplitScreenHudStyle, FALSE, FALSE);
 

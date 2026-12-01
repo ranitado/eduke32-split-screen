@@ -272,7 +272,11 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
     }
 #endif
 
-#if defined(_WIN32) && !defined(EDUKE32_STANDALONE)
+#if defined(EDUKE32_UWP)
+    // UWP/Xbox: the install folder is read-only, so config, saves and the user's
+    // GRP files live in the app's LocalState folder (reachable from the Device Portal).
+    if (1)
+#elif defined(_WIN32) && !defined(EDUKE32_STANDALONE)
     if (buildvfs_exists("user_profiles_enabled"))
 #else
     if (g_useCwd == 0 && !buildvfs_exists("user_profiles_disabled"))
@@ -283,6 +287,9 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
 
         if ((homedir = Bgethomedir()))
         {
+#if defined(EDUKE32_UWP)
+            Bsnprintf(cwd, ARRAY_SIZE(cwd), "%s", homedir);
+#else
             Bsnprintf(cwd, ARRAY_SIZE(cwd), "%s/"
 #if defined(_WIN32)
                 APPNAME
@@ -292,6 +299,7 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
                 ".config/" APPBASENAME
 #endif
                 ,homedir);
+#endif // EDUKE32_UWP
             asperr = addsearchpath(cwd);
             if (asperr == -2)
             {
@@ -307,6 +315,25 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
 
 void G_ExtInit(void)
 {
+#if defined(EDUKE32_UWP)
+    // Xbox: game data (DUKE3D.GRP, add-ons) can also be on a USB drive, in a
+    // "DukeSplitScreen" folder. The engine's file calls can't reach USB drives from a
+    // UWP app, so its files are copied into LocalState (skipped when an identical-size
+    // copy is already there). Done here rather than in G_ExtPreInit() so the log
+    // (opened in between) records it; the GRP scan comes later.
+    if (char const *const localFolder = uwp_get_local_folder())
+    {
+        for (char drive = 'D'; drive <= 'H'; drive++)
+        {
+            char dir[64];
+            Bsnprintf(dir, sizeof(dir), "%c:/DukeSplitScreen", drive);
+            int const copied = uwp_import_folder(dir, localFolder, nullptr, nullptr);
+            if (copied >= 0)
+                LOG_F(INFO, "USB data folder %s: %d new file(s) copied to LocalState.", dir, copied);
+        }
+    }
+#endif
+
 #ifdef EDUKE32_OSX
     char *appdir = Bgetappdir();
     addsearchpath(appdir);

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7
+
+- Adds an Xbox Series X|S version, a homebrew app for consoles in Developer Mode: 1080p, up to 4 controllers with rumble, and controller 1 is player 1. `DUKE3D.GRP` can be on a USB drive, in a `DukeSplitScreen` folder, or uploaded with the Xbox Device Portal. Extra Content has not been tested on Xbox yet.
+- The Friendly fire setting is now saved in the config and no longer reset when starting a game.
+- Simplifies the loading screen, without the texture counter.
+
 ## v0.6
 
 - Fixed several bugs and improved general stability.

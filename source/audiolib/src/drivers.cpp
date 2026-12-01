@@ -34,7 +34,7 @@
 # include "driver_sdl.h"
 #endif
 
-#ifdef _WIN32
+#if defined _WIN32 && !defined EDUKE32_UWP
 # include "driver_directsound.h"
 # include "driver_winmm.h"
 #endif
@@ -134,7 +134,7 @@ static struct
     // Windows MultiMedia system
     {
         "Windows MME",
-    #ifdef _WIN32
+    #if defined _WIN32 && !defined EDUKE32_UWP
         WinMMDrv_GetError,
         WinMMDrv_ErrorString,
 
