@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "anim.h"
 #include "screens.h"
+#include "splitscreen_input.h"
 
 #ifdef USE_LIBVPX
 # include "animvpx.h"
@@ -404,6 +405,7 @@ int32_t Anim_Play(const char *fn)
             } while (timerGetTicks() < nextframetime);
         } while (running);
         g_animPtr = NULL;
+        G_SplitScreenIgnoreHeldButtons();
 
         animvpx_print_stats(&codec);
 
@@ -606,6 +608,7 @@ int32_t Anim_Play(const char *fn)
 end_anim_restore_gl:
 end_anim:
     g_animPtr = NULL;
+    G_SplitScreenIgnoreHeldButtons();
     I_ClearAllInput();
     ANIM_FreeAnim();
 

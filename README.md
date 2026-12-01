@@ -20,7 +20,8 @@ https://voidpoint.io/terminx/eduke32
 
 ## Requirements
 
-- Windows x64, or an Xbox Series X|S in Developer Mode.
+- Windows x64, or an Xbox Series X|S in Developer Mode (tested on Xbox Series S; Series X and
+  Xbox One have not been tested).
 - A legal copy of Duke Nukem 3D.
 - The original game data file, usually named `DUKE3D.GRP`.
 - One gamepad per split-screen player, unless keyboard/mouse is assigned to one player.
@@ -33,41 +34,77 @@ Optional Extra Content packs also require the user to provide their own legal ad
 
 1. Download `eduke32-split-screen-v0.7-windows-x64.zip` from the GitHub release.
 2. Extract it to a new folder.
-3. Copy your legal `DUKE3D.GRP` into that same folder.
+3. Copy your legal `DUKE3D.GRP` into that same folder (see
+   [Where to find DUKE3D.GRP](#where-to-find-duke3dgrp)).
 4. Run `eduke32-split-screen.exe`.
 
 Do not copy old `eduke32.cfg` files into the release folder unless you want to keep existing settings. For the intended default controls, start with a fresh config.
 
+### Where to find DUKE3D.GRP
+
+| Your copy of Duke Nukem 3D | Where the file is |
+| --- | --- |
+| Steam, Megaton Edition | `steamapps\common\Duke Nukem 3D\gameroot\DUKE3D.GRP` |
+| Steam, 20th Anniversary World Tour | `steamapps\common\Duke Nukem 3D Twentieth Anniversary World Tour\DUKE3D.GRP` |
+| GOG, Atomic Edition | the game's folder, for example `C:\GOG Games\Duke Nukem 3D Atomic Edition` |
+| Original CD or DOS install | the game's folder |
+
 ## Installing on Xbox Series X|S (Developer Mode)
 
-You need an Xbox in Developer Mode (Dev Home) and a PC on the same network.
+You need an Xbox in Developer Mode and a PC on the same network. The same steps are in
+`INSTALL-XBOX.txt` inside the Xbox ZIP.
 
 1. Download `eduke32-split-screen-v0.7-xbox.zip` from the GitHub release and extract it on the PC.
-   It holds the app (`eduke32-split-screen-v0.7.msix`) and the C++ runtime it needs
-   (`Microsoft.VCLibs.x64.14.00.appx`).
-2. On the Xbox, open **Dev Home**, turn on **Remote Access** (Device Portal) and note the address
-   it shows, for example `https://192.168.1.20:11443`.
-3. Open that address in a browser on the PC (accept the certificate warning). Under
-   **My games & apps** choose **Add**, pick the `.msix`, choose **Next**, add
-   `Microsoft.VCLibs.x64.14.00.appx` as a dependency and choose **Start**.
-4. In Dev Home, select **Duke Nukem 3D Split-Screen**, open **View details** and set
-   **App type** to **Game** (it then gets the console's full graphics power).
-5. Give it your `DUKE3D.GRP`, in either of these ways:
-   - **USB drive:** copy it into a folder named `DukeSplitScreen` on a USB drive, plug the drive
-     into the Xbox and start the game. It copies the file into its own storage the first time,
-     so the drive isn't needed afterwards.
-   - **Device Portal:** start the game once (it will say the game data is missing), then in the
-     Device Portal open **File explorer** → **LocalAppData** → `Ranitado.EDuke32SplitScreen_...` →
-     **LocalState** and upload `DUKE3D.GRP` there.
+   It has the game (`eduke32-split-screen-v0.7.msix`), a runtime the game needs
+   (`Microsoft.VCLibs.x64.14.00.appx`) and these steps (`INSTALL-XBOX.txt`).
+2. On the Xbox, open **Dev Home** → **Remote Access Settings** and tick **Enable Xbox Device
+   Portal**. Dev Home shows its address, for example `https://192.168.1.20:11443`.
+3. On the PC, open that address in a browser. At the certificate warning choose **Advanced** →
+   **Continue** (the console uses its own certificate).
+4. In **My games & apps** choose **Add**. Pick the `.msix` and choose **Next**. Pick
+   `Microsoft.VCLibs.x64.14.00.appx` and choose **Start**. Wait until it finishes.
+5. On the Xbox, in Dev Home, highlight **Duke Nukem 3D Split-Screen**, press the **View** button
+   (the two squares), choose **View details** and set **App type** to **Game**. Without this the
+   game gets only part of the console's power.
+6. Start the game once from Dev Home. It says the game data is missing and closes: that creates
+   the folder where `DUKE3D.GRP` goes.
+7. On the PC, in the Device Portal, open **File explorer** → **LocalAppData** → **Duke Nukem 3D
+   Split-Screen** → **LocalState**. Under **Upload a file to this directory** pick `DUKE3D.GRP`
+   and choose **Upload**.
+8. Start the game.
 
-To update, install the new `.msix` the same way. Settings and saves are kept.
+**With a USB drive instead of steps 6 and 7:** copy `DUKE3D.GRP` into a folder named
+`DukeSplitScreen` at the top of the drive (`E:\DukeSplitScreen\`), plug the drive into the Xbox
+and start the game. It copies the file the first time; after that the drive is not needed. The
+same folder also gives music to [Rednukem Split-Screen](https://github.com/ranitado/rednukem-split-screen)
+(Duke Nukem 64) on Xbox.
 
-The same `DukeSplitScreen` folder also gives music to
-[Rednukem Split-Screen](https://github.com/ranitado/rednukem-split-screen) (Duke Nukem 64) on Xbox.
+**Updating:** do steps 3 and 4 with the new `.msix`. Your game files, settings and saves are kept.
+Don't uninstall first: uninstalling deletes them.
 
-Extra Content (Duke Caribbean, Duke It Out in D.C., Nuclear Winter) has not been tested on Xbox
-yet. How the Xbox version is built is described in
-[platform/UWP/README.md](platform/UWP/README.md).
+How the Xbox version is built is described in [platform/UWP/README.md](platform/UWP/README.md).
+
+## Extra Content (Duke It Out in D.C., Duke Caribbean, Nuclear Winter)
+
+The three official add-ons can be played, alone or in split-screen, on Windows and on Xbox. You
+need their files from your own copy. Megaton Edition has them in
+`steamapps\common\Duke Nukem 3D\gameroot\addons`:
+
+| Add-on | File |
+| --- | --- |
+| Duke It Out in D.C. | `addons\dc\DUKEDC.GRP` |
+| Duke Caribbean: Life's a Beach | `addons\vacation\VACATION.GRP` (older copies may also have `VACATION.CON` or `VACATION.PRG`: add it too) |
+| Duke: Nuclear Winter | `addons\nw\NWINTER.GRP` |
+
+1. Copy the files themselves, not their folders:
+   - **Windows:** into the game folder, next to `DUKE3D.GRP`.
+   - **Xbox:** upload them to the same **LocalState** folder as `DUKE3D.GRP` (step 7 above), or
+     put them in `DukeSplitScreen` on the USB drive and start the game. Subfolders are ignored.
+2. In the game choose **New Game**, then **Single Player**, **Cooperative** or **DukeMatch** (and
+   the number of players), then **Extra Content**, the add-on and the skill. The game restarts
+   with the add-on loaded and starts it.
+
+An add-on whose files are missing is greyed out, and selecting it says which file to add.
 
 ## Controls
 

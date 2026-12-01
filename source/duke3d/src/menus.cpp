@@ -3428,6 +3428,26 @@ static void Menu_SetAddonEpisodeMessage(int32_t const addonIndex)
 
     if (!g_addonEpisodeAvailable[addonIndex])
     {
+#ifdef EDUKE32_UWP
+        // Xbox: add-on files are uploaded to LocalState, or copied there at startup
+        // from the USB folder.
+        if (addon.addonNum == ADDON_CARIBBEAN)
+            Bsnprintf(g_addonEpisodeMessage, sizeof(g_addonEpisodeMessage),
+                "Duke Caribbean data not found.\n"
+                "Upload VACATION.GRP, and VACATION.CON\n"
+                "or VACATION.PRG if your copy has\n"
+                "one, to LocalState with the Device\n"
+                "Portal, or put them in DukeSplitScreen\n"
+                "on a USB drive. Then restart the game.");
+        else
+            Bsnprintf(g_addonEpisodeMessage, sizeof(g_addonEpisodeMessage),
+                "%s data not found.\n"
+                "Upload %s to LocalState\n"
+                "with the Device Portal, or put it\n"
+                "in DukeSplitScreen on a USB drive.\n"
+                "Then restart the game.",
+                addon.name, addon.requiredFile);
+#else
         if (addon.addonNum == ADDON_CARIBBEAN)
             Bsnprintf(g_addonEpisodeMessage, sizeof(g_addonEpisodeMessage),
                 "Duke Caribbean data is incomplete.\n"
@@ -3439,6 +3459,7 @@ static void Menu_SetAddonEpisodeMessage(int32_t const addonIndex)
                 "Copy %s next to the executable\n"
                 "and restart DukeSplitScreen.",
                 addon.name, addon.requiredFile);
+#endif
         return;
     }
 

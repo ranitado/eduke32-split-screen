@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "input.h"
 #include "menus.h"
 #include "splitscreen.h"
+#include "splitscreen_input.h"
 
 static uint32_t g_menuGamepadClearButtons = 0;
 static uint32_t g_menuGamepadLastButtons = 0;
@@ -462,7 +463,10 @@ static UserInput *I_GetUserInput(void)
     bool const preserveClassicReturn = !restrictGamepadInput || keyboardEscapeActive || mouseReturnActive;
     bool const preserveClassicEscape = !restrictGamepadInput || keyboardEscapeActive;
     I_ApplyMenuGamepadButtonFilter(info.b_return, buttons, CONTROLLER_BUTTON_B, preserveClassicReturn);
-    I_ApplyMenuGamepadButtonFilter(info.b_escape, buttons, CONTROLLER_BUTTON_START, preserveClassicEscape);
+    // During split-screen play START opens player 1's simplified menu (splitscreen_input.cpp), whose
+    // first entry opens this pause menu. Keyboard Escape still opens the pause menu directly.
+    uint32_t const escapeButtons = G_SplitScreenStartOpensPlayerMenu() ? buttons & ~(1u << CONTROLLER_BUTTON_START) : buttons;
+    I_ApplyMenuGamepadButtonFilter(info.b_escape, escapeButtons, CONTROLLER_BUTTON_START, preserveClassicEscape);
 
     if (I_ShouldSuppressMenuBackInput())
     {

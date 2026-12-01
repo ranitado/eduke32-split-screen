@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //-------------------------------------------------------------------------
 
 #include "splitscreen_input.h"
+#include "anim.h"
 
 #include "build.h"
 #include "cmdline.h"
@@ -90,6 +91,7 @@ enum : int
 
 static input_t g_splitScreenLocalInputs[MAXPLAYERS];
 static uint32_t g_splitScreenPrevButtons[MAXPLAYERS];
+static uint8_t g_splitScreenIgnoreHeldButtons[MAXPLAYERS];
 static uint8_t g_splitScreenPrevAxisActive[MAXPLAYERS][GAMEPAD_AXIS_COUNT][2];
 static int16_t g_splitScreenRunTriggerBaseline[MAXPLAYERS][GAMEPAD_AXIS_COUNT];
 static uint8_t g_splitScreenRunTriggerBaselineSet[MAXPLAYERS][GAMEPAD_AXIS_COUNT];
@@ -470,11 +472,6 @@ static float G_GetPrecisionAimScale(int const controllerProfile, int const analo
     return precisionSensitivity / configuredSensitivity;
 }
 
-static bool G_IsSecondarySplitScreenPlayer(int const playerNum)
-{
-    return G_HaveSplitScreen() && playerNum != myconnectindex;
-}
-
 static void G_CloseSplitScreenConfigMenu(int const playerNum)
 {
     if ((unsigned)playerNum >= MAXPLAYERS)
@@ -512,14 +509,34 @@ static int G_GetEquipPickupOption(int const weaponSwitch)
     return (weaponSwitch & 1) != 0;
 }
 
+// Player 1's color, team, auto aim and equip pickups are the game's own settings, the same ones
+// Player Setup edits for player 1. Auto run is SplitScreenPlayerAlwaysRun for every player.
+static int32_t *G_GetSplitMenuColor(int const playerNum)
+{
+    return playerNum == myconnectindex ? &ud.color : &ud.config.SplitScreenPlayerColor[G_GetSplitScreenPlayerConfigIndex(playerNum)];
+}
+
+static int32_t *G_GetSplitMenuTeam(int const playerNum)
+{
+    return playerNum == myconnectindex ? &ud.team : &ud.config.SplitScreenPlayerTeam[G_GetSplitScreenPlayerConfigIndex(playerNum)];
+}
+
+static int32_t *G_GetSplitMenuAutoAim(int const playerNum)
+{
+    return playerNum == myconnectindex ? &ud.config.AutoAim : &ud.config.SplitScreenPlayerAutoAim[G_GetSplitScreenPlayerConfigIndex(playerNum)];
+}
+
+static int32_t *G_GetSplitMenuWeaponSwitch(int const playerNum)
+{
+    return playerNum == myconnectindex ? &ud.weaponswitch : &ud.config.SplitScreenPlayerWeaponSwitch[G_GetSplitScreenPlayerConfigIndex(playerNum)];
+}
+
 static void G_SetEquipPickupOption(int const playerNum, int const option)
 {
-    int const index = G_GetSplitScreenPlayerConfigIndex(playerNum);
-    int weaponSwitch = ud.config.SplitScreenPlayerWeaponSwitch[index] & ~(1|4);
+    int32_t * const weaponSwitch = G_GetSplitMenuWeaponSwitch(playerNum);
+    *weaponSwitch &= ~(1|4);
     if (option)
-        weaponSwitch |= 1;
-
-    ud.config.SplitScreenPlayerWeaponSwitch[index] = weaponSwitch;
+        *weaponSwitch |= 1;
 }
 
 static void G_ApplySplitScreenPlayerSetup(int const playerNum)
@@ -544,6 +561,14 @@ static void G_ApplySplitScreenPlayerSetup(int const playerNum)
 
 static void G_SaveSplitScreenPlayerConfig(int const playerNum)
 {
+    if (playerNum == myconnectindex)
+    {
+        // The same copies Player Setup keeps for player 1.
+        int const index = G_GetSplitScreenPlayerConfigIndex(playerNum);
+        ud.config.SplitScreenPlayerAutoAim[index] = ud.config.AutoAim;
+        ud.auto_run = ud.config.SplitScreenPlayerAlwaysRun[index] != 0;
+    }
+
     P_ApplyMiscInputSettings(playerNum);
     G_ApplySplitScreenPlayerSetup(playerNum);
     CONFIG_WriteSetup(0);
@@ -585,11 +610,11 @@ static split_config_player_entry_t G_GetSplitScreenPlayerMenuEntry(int const ind
     return index == 2 ? SPLIT_CONFIG_PLAYER_ALWAYS_RUN : SPLIT_CONFIG_PLAYER_EQUIP_PICKUPS;
 }
 
-static int G_GetSplitScreenConfigMenuEntryCount(split_config_menu_page_t const page)
+static int G_GetSplitScreenConfigMenuEntryCount(int const playerNum, split_config_menu_page_t const page)
 {
     switch (page)
     {
-        case SPLIT_CONFIG_MENU_MAIN:       return 4;
+        case SPLIT_CONFIG_MENU_MAIN:       return playerNum == myconnectindex ? 3 : 4; // player 1 can't disconnect
         case SPLIT_CONFIG_MENU_PLAYER:     return G_ShowSplitScreenPlayerTeamOption() ? 5 : 4;
         case SPLIT_CONFIG_MENU_CONTROLLER: return 5;
         case SPLIT_CONFIG_MENU_DISCONNECT_CONFIRM: return 2;
@@ -629,26 +654,26 @@ static void G_ModifySplitScreenConfigMenuEntry(int const playerNum, int const co
             {
                 case SPLIT_CONFIG_PLAYER_COLOR:
                 {
-                    int option = G_FindOptionIndex(s_splitMenuColorValues, ARRAY_SIZE(s_splitMenuColorValues), ud.config.SplitScreenPlayerColor[configIndex]);
+                    int option = G_FindOptionIndex(s_splitMenuColorValues, ARRAY_SIZE(s_splitMenuColorValues), *G_GetSplitMenuColor(playerNum));
                     option = G_WrapMenuIndex(option + direction, ARRAY_SIZE(s_splitMenuColorValues));
-                    ud.config.SplitScreenPlayerColor[configIndex] = s_splitMenuColorValues[option];
+                    *G_GetSplitMenuColor(playerNum) = s_splitMenuColorValues[option];
                     break;
                 }
                 case SPLIT_CONFIG_PLAYER_TEAM:
-                    ud.config.SplitScreenPlayerTeam[configIndex] = G_WrapMenuIndex(ud.config.SplitScreenPlayerTeam[configIndex] + direction, ARRAY_SIZE(s_splitMenuTeamNames));
+                    *G_GetSplitMenuTeam(playerNum) = G_WrapMenuIndex(*G_GetSplitMenuTeam(playerNum) + direction, ARRAY_SIZE(s_splitMenuTeamNames));
                     break;
                 case SPLIT_CONFIG_PLAYER_AUTOAIM:
                 {
-                    int option = G_FindOptionIndex(s_splitMenuAutoAimValues, ARRAY_SIZE(s_splitMenuAutoAimValues), ud.config.SplitScreenPlayerAutoAim[configIndex]);
+                    int option = G_FindOptionIndex(s_splitMenuAutoAimValues, ARRAY_SIZE(s_splitMenuAutoAimValues), *G_GetSplitMenuAutoAim(playerNum));
                     option = G_WrapMenuIndex(option + direction, ARRAY_SIZE(s_splitMenuAutoAimValues));
-                    ud.config.SplitScreenPlayerAutoAim[configIndex] = s_splitMenuAutoAimValues[option];
+                    *G_GetSplitMenuAutoAim(playerNum) = s_splitMenuAutoAimValues[option];
                     break;
                 }
                 case SPLIT_CONFIG_PLAYER_ALWAYS_RUN:
                     ud.config.SplitScreenPlayerAlwaysRun[configIndex] = !ud.config.SplitScreenPlayerAlwaysRun[configIndex];
                     break;
                 case SPLIT_CONFIG_PLAYER_EQUIP_PICKUPS:
-                    G_SetEquipPickupOption(playerNum, !G_GetEquipPickupOption(ud.config.SplitScreenPlayerWeaponSwitch[configIndex]));
+                    G_SetEquipPickupOption(playerNum, !G_GetEquipPickupOption(*G_GetSplitMenuWeaponSwitch(playerNum)));
                     break;
                 default:
                     saveConfig = false;
@@ -764,7 +789,7 @@ static void G_UpdateSplitScreenConfigMenuFromActions(int const playerNum, int co
                                                      bool const acceptPressed, bool const backPressed)
 {
     auto &menu = g_splitScreenConfigMenu[playerNum];
-    int const entryCount = G_GetSplitScreenConfigMenuEntryCount(menu.page);
+    int const entryCount = G_GetSplitScreenConfigMenuEntryCount(playerNum, menu.page);
     if (entryCount <= 0)
         return;
 
@@ -897,16 +922,16 @@ static void G_FormatSplitScreenConfigMenuLine(int const playerNum, int const con
             {
                 case SPLIT_CONFIG_PLAYER_COLOR:
                 {
-                    int const option = G_FindOptionIndex(s_splitMenuColorValues, ARRAY_SIZE(s_splitMenuColorValues), ud.config.SplitScreenPlayerColor[configIndex]);
+                    int const option = G_FindOptionIndex(s_splitMenuColorValues, ARRAY_SIZE(s_splitMenuColorValues), *G_GetSplitMenuColor(playerNum));
                     Bsnprintf(buffer, bufferSize, "Color: %s", G_GetIndexedName(s_splitMenuColorNames, ARRAY_SIZE(s_splitMenuColorNames), option));
                     break;
                 }
                 case SPLIT_CONFIG_PLAYER_TEAM:
-                    Bsnprintf(buffer, bufferSize, "Team: %s", G_GetIndexedName(s_splitMenuTeamNames, ARRAY_SIZE(s_splitMenuTeamNames), ud.config.SplitScreenPlayerTeam[configIndex]));
+                    Bsnprintf(buffer, bufferSize, "Team: %s", G_GetIndexedName(s_splitMenuTeamNames, ARRAY_SIZE(s_splitMenuTeamNames), *G_GetSplitMenuTeam(playerNum)));
                     break;
                 case SPLIT_CONFIG_PLAYER_AUTOAIM:
                 {
-                    int const option = G_FindOptionIndex(s_splitMenuAutoAimValues, ARRAY_SIZE(s_splitMenuAutoAimValues), ud.config.SplitScreenPlayerAutoAim[configIndex]);
+                    int const option = G_FindOptionIndex(s_splitMenuAutoAimValues, ARRAY_SIZE(s_splitMenuAutoAimValues), *G_GetSplitMenuAutoAim(playerNum));
                     Bsnprintf(buffer, bufferSize, "Auto aim: %s", G_GetIndexedName(s_splitMenuAutoAimNames, ARRAY_SIZE(s_splitMenuAutoAimNames), option));
                     break;
                 }
@@ -914,7 +939,7 @@ static void G_FormatSplitScreenConfigMenuLine(int const playerNum, int const con
                     Bsnprintf(buffer, bufferSize, "Auto run: %s", s_splitMenuNoYesNames[ud.config.SplitScreenPlayerAlwaysRun[configIndex] != 0]);
                     break;
                 case SPLIT_CONFIG_PLAYER_EQUIP_PICKUPS:
-                    Bsnprintf(buffer, bufferSize, "Equip pickups: %s", s_splitMenuEquipPickupNames[G_GetEquipPickupOption(ud.config.SplitScreenPlayerWeaponSwitch[configIndex])]);
+                    Bsnprintf(buffer, bufferSize, "Equip pickups: %s", s_splitMenuEquipPickupNames[G_GetEquipPickupOption(*G_GetSplitMenuWeaponSwitch(playerNum))]);
                     break;
                 default:
                     buffer[0] = '\0';
@@ -1008,7 +1033,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
         return;
 
     auto &menu = g_splitScreenConfigMenu[playerNum];
-    int const entryCount = G_GetSplitScreenConfigMenuEntryCount(menu.page);
+    int const entryCount = G_GetSplitScreenConfigMenuEntryCount(playerNum, menu.page);
     if (entryCount <= 0)
         return;
 
@@ -1188,6 +1213,13 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
 
     g_splitScreenPadConnected[playerNum] = 1;
 
+    // After a cutscene, buttons still held (START, used to skip it) are not new presses.
+    if (g_splitScreenIgnoreHeldButtons[playerNum])
+    {
+        g_splitScreenIgnoreHeldButtons[playerNum] = 0;
+        g_splitScreenPrevButtons[playerNum] = state.buttons;
+    }
+
     if (g_splitScreenJoinSuppressFrames[playerNum] > 0)
     {
         --g_splitScreenJoinSuppressFrames[playerNum];
@@ -1196,7 +1228,8 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
     }
 
     bool const pauseEdgePressed = G_GamepadButtonPressed(state.buttons, g_splitScreenPrevButtons[playerNum], GP_START);
-    if (G_IsSecondarySplitScreenPlayer(playerNum))
+    // Player 1 included: their simplified menu's Pause Menu entry opens the full pause menu.
+    if (G_HaveSplitScreen())
     {
         if (pauseEdgePressed)
         {
@@ -1484,6 +1517,21 @@ static void G_UpdateSplitScreenJoinInputs(void)
 
 } // namespace
 
+void G_SplitScreenIgnoreHeldButtons(void)
+{
+    for (auto &ignore : g_splitScreenIgnoreHeldButtons)
+        ignore = 1;
+}
+
+int32_t G_SplitScreenStartOpensPlayerMenu(void)
+{
+    auto const primaryPlayer = g_player[myconnectindex].ps;
+    // Not during a cutscene: Anim_Play runs its own loop, where START must still skip it.
+    return G_HaveSplitScreen() && G_GetGamepadIndexForPlayer(myconnectindex) >= 0 && primaryPlayer != nullptr
+        && g_animPtr == nullptr
+        && (primaryPlayer->gm & (MODE_GAME | MODE_MENU | MODE_TYPE | MODE_EOL)) == MODE_GAME;
+}
+
 void G_ClearSplitScreenContinueInput(void)
 {
     G_ClearSplitScreenContinueInputLocal();
@@ -1506,11 +1554,7 @@ void G_DrawSplitScreenConfigMenus(void)
     int const playerCount = min<int32_t>(G_GetSplitScreenPlayerCount(), MAX_LOCAL_PLAYERS);
     for (int viewIndex = 0; viewIndex < playerCount; ++viewIndex)
     {
-        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
-        if (!G_IsSecondarySplitScreenPlayer(playerNum))
-            continue;
-
-        G_DrawSplitScreenConfigMenuForPlayer(viewIndex, playerNum);
+        G_DrawSplitScreenConfigMenuForPlayer(viewIndex, G_GetSplitScreenPlayer(viewIndex));
     }
 
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
@@ -1520,6 +1564,12 @@ void G_UpdateSplitScreenLocalInputs(void)
 {
     M_UpdateDeveloperModeToggle();
     G_UpdateSplitScreenKeyboardMenuInput();
+
+    // Back to one player (someone disconnected): close player 1's simplified menu, or it
+    // would come back, freezing player 1, when someone joins again.
+    if (!G_HaveSplitScreen())
+        G_CloseAllSplitScreenConfigMenus();
+
     G_UpdateSplitScreenJoinInputs();
 
     if (!G_HasNativeSplitScreenGamepads())

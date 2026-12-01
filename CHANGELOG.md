@@ -2,9 +2,10 @@
 
 ## v0.7
 
-- Adds an Xbox Series X|S version, a homebrew app for consoles in Developer Mode: 1080p, up to 4 controllers with rumble, and controller 1 is player 1. `DUKE3D.GRP` can be on a USB drive, in a `DukeSplitScreen` folder, or uploaded with the Xbox Device Portal. Extra Content has not been tested on Xbox yet.
+- Adds an Xbox Series X|S version, a homebrew app for consoles in Developer Mode: 1080p, up to 4 controllers with rumble, and controller 1 is player 1. `DUKE3D.GRP` can be on a USB drive, in a `DukeSplitScreen` folder, or uploaded with the Xbox Device Portal. Extra Content (Duke It Out in D.C., Duke Caribbean, Nuclear Winter) works on Xbox too: put the add-on files in the same `DukeSplitScreen` folder.
 - The Friendly fire setting is now saved in the config and no longer reset when starting a game.
 - Simplifies the loading screen, without the texture counter.
+- In split-screen, player 1's START now opens the same simplified menu as the other players, so player 1 can change their own settings without pausing the game. Its Pause Menu entry opens the full menu; the keyboard's Escape still opens it directly.
 
 ## v0.6
 

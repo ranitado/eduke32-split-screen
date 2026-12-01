@@ -7300,9 +7300,11 @@ int app_main(int argc, char const* const* argv)
     // There is no setup window on Xbox to point the user at their game data.
     if (foundgrps == nullptr)
         G_GameExit("Duke Nukem 3D game data not found.\n\n"
-                   "Copy your legally owned DUKE3D.GRP (Atomic Edition or 1.3D) to a USB drive, "
-                   "in a folder named DukeSplitScreen (E:\\DukeSplitScreen), or upload it to this app's "
-                   "LocalState folder with the Xbox Device Portal file explorer.");
+                   "Add your own DUKE3D.GRP (Atomic Edition or 1.3D), then start the game again:\n\n"
+                   "- On your PC, in the Xbox Device Portal, open File explorer > LocalAppData > "
+                   "Duke Nukem 3D Split-Screen > LocalState and upload it there.\n\n"
+                   "- Or copy it to a folder named DukeSplitScreen at the top of a USB drive "
+                   "(E:\\DukeSplitScreen) and plug the drive into the Xbox.");
 #endif
 
 #ifdef STARTUP_SETUP_WINDOW
