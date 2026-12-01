@@ -6,6 +6,7 @@
 - The Friendly fire setting is now saved in the config and no longer reset when starting a game.
 - Simplifies the loading screen, without the texture counter.
 - In split-screen, player 1's START now opens the same simplified menu as the other players, so player 1 can change their own settings without pausing the game. Its Pause Menu entry opens the full menu; the keyboard's Escape still opens it directly.
+- Windows: "Check updates" in Game Setup now also finds a newer build of the same version. Game Setup shows the build number, for example "Version 0.7 build 5".
 
 ## v0.6
 

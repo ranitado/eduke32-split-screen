@@ -57,6 +57,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 EDUKE32_NORETURN void app_exit(int returnCode);
 
 #define SPLITSCREEN_MOD_VERSION "v0.7"
+// Raise by one for every published Windows build, also when only the files of an existing
+// release are replaced, and put the same number in the GitHub release title as "(build N)".
+// The update check offers a release of the same version when its build number is higher.
+#define SPLITSCREEN_MOD_BUILD 5
 
 #ifndef __ANDROID__
 droidinput_t droidinput;
@@ -2286,6 +2290,7 @@ static int32_t Menu_RelaunchWithAddon(int32_t const addonNum, char const * const
 #ifdef SPLITSCREEN_DESKTOP_WIN32
 static char g_updateStatus[128] = "";
 static char g_updateLatestVersion[64] = "";
+static int32_t g_updateLatestBuild = 0;
 static char g_updateDownloadUrl[1024] = "";
 static HANDLE g_updateCheckProcess = nullptr;
 static char g_updateCheckScriptPath[BMAX_PATH] = "";
@@ -2301,6 +2306,19 @@ enum SplitScreenUpdateInstallMode_t
     UPDATE_INSTALL_NEW_VERSION,
     UPDATE_INSTALL_REINSTALL_LATEST,
 };
+
+// "v0.7 build 6", or just the tag when the release title has no build number.
+static char const *Menu_SplitScreenLatestReleaseName(void)
+{
+    static char name[96];
+
+    if (g_updateLatestBuild > 0)
+        Bsnprintf(name, sizeof(name), "%s build %d", g_updateLatestVersion, g_updateLatestBuild);
+    else
+        Bstrncpyz(name, g_updateLatestVersion, sizeof(name));
+
+    return name;
+}
 
 static void Menu_PowerShellQuote(char * const out, size_t const outSize, char const * const in)
 {
@@ -2425,8 +2443,11 @@ static int32_t Menu_IsVersionNewer(char const * const latest, char const * const
     return 0;
 }
 
-static int32_t Menu_ReadSplitScreenUpdateResult(char const * const resultPath, char * const version, size_t const versionSize, char * const downloadUrl, size_t const downloadUrlSize)
+static int32_t Menu_ReadSplitScreenUpdateResult(char const * const resultPath, char * const version, size_t const versionSize, char * const downloadUrl, size_t const downloadUrlSize, int32_t * const build)
 {
+    if (build != nullptr)
+        *build = 0;
+
     FILE * const fp = fopen(resultPath, "rb");
     if (fp == nullptr)
         return 0;
@@ -2435,6 +2456,13 @@ static int32_t Menu_ReadSplitScreenUpdateResult(char const * const resultPath, c
     {
         fclose(fp);
         return 0;
+    }
+
+    char buildLine[32];
+    if (build != nullptr && fgets(buildLine, sizeof(buildLine), fp) != nullptr)
+    {
+        int32_t const number = (int32_t)Batol(buildLine);
+        *build = number > 0 ? number : 0;
     }
 
     fclose(fp);
@@ -2499,6 +2527,83 @@ static int32_t Menu_ExtractJsonStringValue(char const * const json, char const *
 
     out[pos] = '\0';
     return out[0] != '\0';
+}
+
+// Like Menu_ExtractJsonStringValue, but only matches a key of the outermost object, so a
+// "name" inside "author" or "assets" is never taken for the release's own "name".
+static int32_t Menu_ExtractJsonTopLevelString(char const * const json, char const * const key, char * const out, size_t const outSize)
+{
+    size_t const keyLength = Bstrlen(key);
+    int32_t depth = 0;
+
+    for (char const *p = json; *p != '\0'; ++p)
+    {
+        if (*p == '{' || *p == '[')
+            ++depth;
+        else if (*p == '}' || *p == ']')
+            --depth;
+        else if (*p == '"')
+        {
+            char const * const start = p + 1;
+
+            for (++p; *p != '\0' && *p != '"'; ++p)
+                if (*p == '\\' && p[1] != '\0')
+                    ++p;
+
+            if (*p == '\0')
+                return 0;
+
+            if (depth != 1 || (size_t)(p - start) != keyLength || Bstrncmp(start, key, keyLength) != 0)
+                continue;
+
+            char const *after = p + 1;
+            while (*after == ' ' || *after == '\t' || *after == '\r' || *after == '\n')
+                ++after;
+
+            if (*after == ':')
+                return Menu_ExtractJsonStringValue(start - 1, key, out, outSize);
+        }
+    }
+
+    return 0;
+}
+
+// The N of "build N" in a release title such as "v0.7 (build 6)"; 0 if none.
+static int32_t Menu_ParseReleaseBuild(char const * const title)
+{
+    for (char const *p = title; *p != '\0'; ++p)
+    {
+        if (Bstrncasecmp(p, "build", 5) != 0)
+            continue;
+
+        char const *number = p + 5;
+        while (*number == ' ' || *number == '#')
+            ++number;
+
+        if (*number >= '0' && *number <= '9')
+            return Batol(number);
+    }
+
+    return 0;
+}
+
+static int32_t Menu_ExtractReleaseBuild(char const * const json)
+{
+    char releaseTitle[256];
+    return Menu_ExtractJsonTopLevelString(json, "name", releaseTitle, sizeof(releaseTitle)) ? Menu_ParseReleaseBuild(releaseTitle) : 0;
+}
+
+// A higher version is newer. The same version is newer only when its build number is higher;
+// a release whose title has no build number (0) never counts as newer than the same version.
+static int32_t Menu_IsUpdateNewer(char const * const latestVersion, int32_t const latestBuild, char const * const currentVersion, int32_t const currentBuild)
+{
+    if (Menu_IsVersionNewer(latestVersion, currentVersion))
+        return 1;
+
+    if (Menu_IsVersionNewer(currentVersion, latestVersion))
+        return 0;
+
+    return latestBuild > currentBuild;
 }
 
 static int32_t Menu_ExtractReleaseZipUrl(char const * const json, char * const out, size_t const outSize)
@@ -2872,7 +2977,7 @@ int32_t Menu_RunSplitScreenUpdaterMode(int argc, char const* const* argv)
     printf("Updating Duke Split Screen to %s\n\n", version);
     printf("Please wait. Do not close this window.\n\n");
 
-    printf("[1/5] Waiting for the game to close...\n");
+    printf("[1/4] Waiting for the game to close...\n");
     HANDLE const process = OpenProcess(SYNCHRONIZE, FALSE, pidToWait);
     if (process != nullptr)
     {
@@ -2980,14 +3085,19 @@ static int32_t Menu_DownloadTextWinInet(char const * const url, char * const out
     return ok && pos > 0;
 }
 
-static int32_t Menu_QueryLatestSplitScreenReleaseUrlMon(char * const version, size_t const versionSize, char * const downloadUrl, size_t const downloadUrlSize)
+static int32_t Menu_QueryLatestSplitScreenReleaseUrlMon(char * const version, size_t const versionSize, char * const downloadUrl, size_t const downloadUrlSize, int32_t * const build)
 {
     char json[65536];
     char const apiUrl[] = "https://api.github.com/repos/ranitado/eduke32-split-screen/releases/latest";
 
+    *build = 0;
+
     if (Menu_DownloadTextWinInet(apiUrl, json, sizeof(json)))
+    {
+        *build = Menu_ExtractReleaseBuild(json);
         return Menu_ExtractJsonStringValue(json, "tag_name", version, versionSize)
             && Menu_ExtractReleaseZipUrl(json, downloadUrl, downloadUrlSize);
+    }
 
     char tempPath[BMAX_PATH];
     if (!GetTempPathA(ARRAY_SIZE(tempPath), tempPath))
@@ -3006,6 +3116,7 @@ static int32_t Menu_QueryLatestSplitScreenReleaseUrlMon(char * const version, si
     if (!readOk)
         return 0;
 
+    *build = Menu_ExtractReleaseBuild(json);
     return Menu_ExtractJsonStringValue(json, "tag_name", version, versionSize)
         && Menu_ExtractReleaseZipUrl(json, downloadUrl, downloadUrlSize);
 }
@@ -3024,7 +3135,9 @@ static int32_t Menu_WriteSplitScreenUpdateCheckScript(char const * const scriptP
         "$asset=$rel.assets|Where-Object{$_.name -like '*windows*x64*.zip'}|Select-Object -First 1\r\n"
         "if(-not $asset){$asset=$rel.assets|Where-Object{$_.name -like '*.zip'}|Select-Object -First 1}\r\n"
         "if(-not $asset){throw 'No release zip found'}\r\n"
-        "Set-Content -LiteralPath %s -Encoding ASCII -Value ($rel.tag_name + \"`n\" + $asset.browser_download_url)\r\n",
+        "$build=0\r\n"
+        "if([string]$rel.name -match '(?i)build[ #]*(\\d+)'){$build=[int]$Matches[1]}\r\n"
+        "Set-Content -LiteralPath %s -Encoding ASCII -Value ($rel.tag_name + \"`n\" + $asset.browser_download_url + \"`n\" + $build)\r\n",
         resultPathPS);
 
     return Menu_WriteTextFile(scriptPath, script);
@@ -3052,7 +3165,7 @@ static int32_t Menu_QueryLatestSplitScreenRelease(char * const version, size_t c
         return 0;
     }
 
-    int32_t const readOk = Menu_ReadSplitScreenUpdateResult(resultPath, version, versionSize, downloadUrl, downloadUrlSize);
+    int32_t const readOk = Menu_ReadSplitScreenUpdateResult(resultPath, version, versionSize, downloadUrl, downloadUrlSize, nullptr);
     remove(resultPath);
     return readOk;
 }
@@ -3085,7 +3198,7 @@ static int32_t Menu_LaunchSplitScreenUpdater(char const * const zipPath)
     Menu_WindowsCommandLineQuote(rootQuoted, sizeof(rootQuoted), rootPath);
     Menu_WindowsCommandLineQuote(exeQuoted, sizeof(exeQuoted), exePath);
     Menu_WindowsCommandLineQuote(zipQuoted, sizeof(zipQuoted), zipPath);
-    Menu_WindowsCommandLineQuote(versionQuoted, sizeof(versionQuoted), g_updateLatestVersion[0] != '\0' ? g_updateLatestVersion : "latest version");
+    Menu_WindowsCommandLineQuote(versionQuoted, sizeof(versionQuoted), g_updateLatestVersion[0] != '\0' ? Menu_SplitScreenLatestReleaseName() : "latest version");
 
     char commandLine[BMAX_PATH * 6];
     Bsnprintf(commandLine, sizeof(commandLine), "%s -splitscreen-updater %lu %s %s %s %s",
@@ -3109,30 +3222,32 @@ static int32_t Menu_LaunchSplitScreenUpdater(char const * const zipPath)
 static void Menu_FinishSplitScreenUpdateCheck(int32_t const ok)
 {
     char latestVersion[64], downloadUrl[1024];
+    int32_t latestBuild = 0;
 
     g_updateInstallAvailable = UPDATE_INSTALL_NONE;
     g_updateLatestVersion[0] = '\0';
+    g_updateLatestBuild = 0;
     g_updateDownloadUrl[0] = '\0';
 
-    if ((!ok || !Menu_ReadSplitScreenUpdateResult(g_updateCheckResultPath, latestVersion, sizeof(latestVersion), downloadUrl, sizeof(downloadUrl)))
-        && !Menu_QueryLatestSplitScreenReleaseUrlMon(latestVersion, sizeof(latestVersion), downloadUrl, sizeof(downloadUrl)))
+    if ((!ok || !Menu_ReadSplitScreenUpdateResult(g_updateCheckResultPath, latestVersion, sizeof(latestVersion), downloadUrl, sizeof(downloadUrl), &latestBuild))
+        && !Menu_QueryLatestSplitScreenReleaseUrlMon(latestVersion, sizeof(latestVersion), downloadUrl, sizeof(downloadUrl), &latestBuild))
     {
         Bstrncpyz(g_updateStatus, "Update check failed", sizeof(g_updateStatus));
         return;
     }
 
-    if (!Menu_IsVersionNewer(latestVersion, SPLITSCREEN_MOD_VERSION))
+    Bstrncpyz(g_updateLatestVersion, latestVersion, sizeof(g_updateLatestVersion));
+    g_updateLatestBuild = latestBuild;
+    Bstrncpyz(g_updateDownloadUrl, downloadUrl, sizeof(g_updateDownloadUrl));
+
+    if (!Menu_IsUpdateNewer(latestVersion, latestBuild, SPLITSCREEN_MOD_VERSION, SPLITSCREEN_MOD_BUILD))
     {
-        Bstrncpyz(g_updateLatestVersion, latestVersion, sizeof(g_updateLatestVersion));
-        Bstrncpyz(g_updateDownloadUrl, downloadUrl, sizeof(g_updateDownloadUrl));
-        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "No new updates  Latest: %s", latestVersion);
+        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "No new updates  Latest: %s", Menu_SplitScreenLatestReleaseName());
         g_updateInstallAvailable = UPDATE_INSTALL_REINSTALL_LATEST;
         return;
     }
 
-    Bstrncpyz(g_updateLatestVersion, latestVersion, sizeof(g_updateLatestVersion));
-    Bstrncpyz(g_updateDownloadUrl, downloadUrl, sizeof(g_updateDownloadUrl));
-    Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Update found: %s", g_updateLatestVersion);
+    Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Update found: %s", Menu_SplitScreenLatestReleaseName());
     g_updateInstallAvailable = UPDATE_INSTALL_NEW_VERSION;
 }
 
@@ -3155,7 +3270,7 @@ static void Menu_UpdateSplitScreenUpdateCheck(void)
             return;
         }
 
-        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Installing %s...", g_updateLatestVersion);
+        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Installing %s...", Menu_SplitScreenLatestReleaseName());
         if (!Menu_LaunchSplitScreenUpdater(g_updateDownloadZipPath))
         {
             remove(g_updateDownloadZipPath);
@@ -3214,6 +3329,7 @@ static void Menu_StartSplitScreenUpdateCheck(void)
 
     g_updateInstallAvailable = UPDATE_INSTALL_NONE;
     g_updateLatestVersion[0] = '\0';
+    g_updateLatestBuild = 0;
     g_updateDownloadUrl[0] = '\0';
     Bstrncpyz(g_updateStatus, "Searching...", sizeof(g_updateStatus));
 
@@ -3236,7 +3352,7 @@ static void Menu_InstallSplitScreenUpdate(void)
 {
     if (g_updateDownloadThread != nullptr)
     {
-        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Downloading %s...", g_updateLatestVersion);
+        Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Downloading %s...", Menu_SplitScreenLatestReleaseName());
         return;
     }
 
@@ -3271,7 +3387,7 @@ static void Menu_InstallSplitScreenUpdate(void)
         return;
     }
 
-    Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Downloading %s...", g_updateLatestVersion);
+    Bsnprintf(g_updateStatus, sizeof(g_updateStatus), "Downloading %s...", Menu_SplitScreenLatestReleaseName());
 }
 #endif
 
@@ -5121,7 +5237,7 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
             char const * const version = (SPLITSCREEN_MOD_VERSION[0] == 'v' || SPLITSCREEN_MOD_VERSION[0] == 'V')
                 ? SPLITSCREEN_MOD_VERSION + 1
                 : SPLITSCREEN_MOD_VERSION;
-            Bsprintf(tempbuf, "Version %s", version);
+            Bsprintf(tempbuf, "Version %s build %d", version, SPLITSCREEN_MOD_BUILD);
             creditsminitext(origin.x + (160<<16), origin.y + (136<<16), tempbuf, MF_Minifont.pal_selected);
         }
         break;
