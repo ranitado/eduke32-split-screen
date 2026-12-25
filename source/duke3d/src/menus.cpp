@@ -2820,7 +2820,7 @@ static int32_t Menu_ShouldSkipUpdateEntry(char const * const rel)
 
     return Menu_UpdatePathHasSuffix(rel, ".grp") || Menu_UpdatePathHasSuffix(rel, ".cfg") ||
            Menu_UpdatePathHasSuffix(rel, ".esv") || Menu_UpdatePathHasSuffix(rel, ".esv.addon") || Menu_UpdatePathHasSuffix(rel, ".esv.details") ||
-           Menu_UpdatePathHasSuffix(rel, ".esv.progress") ||
+           Menu_UpdatePathHasSuffix(rel, ".esv.progress") || Menu_UpdatePathHasSuffix(rel, ".esv.pickups") ||
            Menu_UpdatePathHasSuffix(rel, ".sav") || Menu_UpdatePathHasSuffix(rel, ".log");
 }
 

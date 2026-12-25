@@ -464,6 +464,7 @@ static void sv_loadMapart(usermaphack_t* const mhkInfo, char* const currentboard
 }
 
 static void sv_postudload();
+static void G_ReadSavePickupsMetadata(char const * fn);
 
 // hack
 static int different_user_map;
@@ -872,6 +873,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
     VM_OnEvent(EVENT_LOADGAME, g_player[screenpeek].ps->i, screenpeek, -1, h.userbytever);
     M_LoadReplayProgressMetadata(sv.path);
     M_RecordReplayCurrentLevelProgress();
+    G_ReadSavePickupsMetadata(sv.path);
     kclose(fil);
 
     return 0;
@@ -925,6 +927,9 @@ void G_DeleteSave(savebrief_t const & sv)
     char progressMeta[BMAX_PATH + 16];
     Bsnprintf(progressMeta, sizeof(progressMeta), "%s.progress", temp);
     buildvfs_unlink(progressMeta);
+    char pickupsMeta[BMAX_PATH + 16];
+    Bsnprintf(pickupsMeta, sizeof(pickupsMeta), "%s.pickups", temp);
+    buildvfs_unlink(pickupsMeta);
     Bstrcat(temp, ".ext");
     buildvfs_unlink(temp);
 }
@@ -1085,6 +1090,56 @@ static void G_WriteSaveDetailsMetadata(char const * const fn)
     Bfclose(fp);
 }
 
+// Per-player pickups: what each player has already taken, one "player sprite" line per item. It is kept beside
+// the save, so that the save format stays the same.
+static void G_WriteSavePickupsMetadata(char const * const fn)
+{
+    char pickupsMeta[BMAX_PATH + 16];
+    Bsnprintf(pickupsMeta, sizeof(pickupsMeta), "%s.pickups", fn);
+
+    if (!G_LocalPerPlayerPickupsEnabled())
+    {
+        buildvfs_unlink(pickupsMeta);
+        return;
+    }
+
+    BFILE * const fp = Bfopen(pickupsMeta, "wb");
+    if (fp == nullptr)
+        return;
+
+    for (int32_t playerNum = 0; playerNum < MAXPLAYERS; ++playerNum)
+        for (int32_t spriteNum = 0; spriteNum < MAXSPRITES; ++spriteNum)
+            if (G_PlayerHasLocalPerPlayerPickup(playerNum, spriteNum))
+                Bfprintf(fp, "%d %d\n", playerNum, spriteNum);
+
+    Bfclose(fp);
+}
+
+static void G_ReadSavePickupsMetadata(char const * const fn)
+{
+    G_ResetLocalPerPlayerPickups();
+
+    char modPath[BMAX_PATH];
+    if (G_ModDirSnprintf(modPath, sizeof(modPath), "%s", fn))
+        return;
+
+    char pickupsMeta[BMAX_PATH + 16];
+    Bsnprintf(pickupsMeta, sizeof(pickupsMeta), "%s.pickups", modPath);
+
+    BFILE * const fp = Bfopen(pickupsMeta, "rb");
+    if (fp == nullptr)
+        return;
+
+    char line[64] = {};
+    int32_t playerNum, spriteNum;
+
+    while (Bfgets(line, sizeof(line), fp) != nullptr)
+        if (Bsscanf(line, "%d %d", &playerNum, &spriteNum) == 2)
+            G_RecordLocalPerPlayerPickup(playerNum, spriteNum);
+
+    Bfclose(fp);
+}
+
 void G_DeleteOldSaves(void)
 {
     ReadSaveGameHeaders();
@@ -1186,6 +1241,7 @@ int32_t G_SavePlayer(savebrief_t & sv, bool isAutoSave)
     G_WriteSaveAddonMetadata(fn);
     G_WriteSaveDetailsMetadata(fn);
     M_WriteReplayProgressMetadata(fn);
+    G_WriteSavePickupsMetadata(fn);
 
     if (!g_netServer && !g_netClient && G_CanUseLocalSavePlayerCount(ud.multimode))
     {

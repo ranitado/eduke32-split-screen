@@ -383,6 +383,7 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
     P_ResetMultiPlayer(playerNum);
     g_player[playerNum].ps->actors_killed = 0;
     g_player[playerNum].ps->secret_rooms = 0;
+    G_ResetLocalPickupsOfPlayer(playerNum);
     if (playerNum != myconnectindex)
         g_player[playerNum].ps->got_access = 0;
     g_player[playerNum].ps->gm = MODE_GAME;

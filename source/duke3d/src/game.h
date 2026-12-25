@@ -156,6 +156,7 @@ int32_t G_IsLocalPerPlayerPickup(int32_t picnum);
 int32_t G_PlayerHasLocalPerPlayerPickup(int32_t playerNum, int32_t spriteNum);
 void G_RecordLocalPerPlayerPickup(int32_t playerNum, int32_t spriteNum);
 void G_ResetLocalPerPlayerPickups(void);
+void G_ResetLocalPickupsOfPlayer(int32_t playerNum);
 int32_t G_AreLocalPerPlayerPickupsComplete(int32_t spriteNum);
 int32_t G_HandleLocalPerPlayerPickup(int32_t playerNum, int32_t spriteNum);
 int32_t G_FindPlayerForLocalPickup(spritetype const *pSprite, int32_t *dist);

@@ -205,6 +205,12 @@ void G_ResetLocalPerPlayerPickups(void)
     Bmemset(g_localPerPlayerPickupMask, 0, sizeof(g_localPerPlayerPickupMask));
 }
 
+void G_ResetLocalPickupsOfPlayer(int32_t playerNum)
+{
+    if ((unsigned) playerNum < MAXPLAYERS)
+        Bmemset(g_localPerPlayerPickupMask[playerNum], 0, sizeof(g_localPerPlayerPickupMask[playerNum]));
+}
+
 int32_t G_AreLocalPerPlayerPickupsComplete(int32_t spriteNum)
 {
     if (!G_LocalPerPlayerPickupsEnabled())
