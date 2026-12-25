@@ -857,6 +857,8 @@ int32_t G_LoadPlayer(savebrief_t & sv)
 
     Bmemcpy(currentboardfilename, boardfilename, BMAX_PATH);
 
+    int32_t const autoRun = ud.auto_run;
+
     if (status == 2)
         G_NewGame_EnterLevel();
     else if ((status = sv_loadsnapshot(fil, 0, &h)))  // read the rest...
@@ -868,6 +870,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
     }
 
     sv_postudload();  // ud.m_XXX = ud.XXX
+    ud.auto_run = autoRun;  // the player's option, also in the save
     sv_viewscreen_cleanup();
     sv_update_app_title(mapidx);
     VM_OnEvent(EVENT_LOADGAME, g_player[screenpeek].ps->i, screenpeek, -1, h.userbytever);
@@ -2380,7 +2383,10 @@ static void sv_postudload()
     ud.m_monsters_off      = ud.monsters_off;
     ud.m_coop              = ud.coop;
     ud.m_marker            = ud.marker;
-    ud.m_ffire             = ud.ffire;
+    if (g_netServer || numplayers > 1)
+        ud.m_ffire         = ud.ffire;
+    else
+        ud.ffire           = ud.m_ffire;  // local game: friendly fire is the player's option, not the save's
     ud.m_noexits           = ud.noexits;
 #endif
 }
