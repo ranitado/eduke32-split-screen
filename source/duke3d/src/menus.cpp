@@ -7264,7 +7264,7 @@ static uint32_t Menu_GetSavePlayerMask(savebrief_t const &sv)
 {
     savehead_t header {};
     if (sv.isValid() && G_LoadSaveHeaderNew(sv.path, &header) == 0 && header.numplayers > 0)
-        return Menu_GetPlayerMask(header.numplayers);
+        return header.getPlayerMask();
 
     return G_GetActiveSplitScreenPlayerMask();
 }

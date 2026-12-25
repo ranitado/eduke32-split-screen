@@ -535,14 +535,14 @@ static int32_t G_GetCurrentLocalSavePlayerCount(void)
 #endif
 }
 
-static void G_ApplyLocalSavePlayerCount(int32_t const playerCount)
+static void G_ApplyLocalSavePlayers(int32_t const playerCount, uint32_t const playerMask)
 {
     if (!G_CanUseLocalSavePlayerCount(playerCount))
         return;
 
 #ifdef SPLITSCREEN_MOD_HACKS
-    G_SetConfiguredSplitScreenPlayerCount(max<int32_t>(G_GetConfiguredSplitScreenPlayerCount(), playerCount));
-    G_SetActiveSplitScreenPlayerCount(playerCount);
+    G_SetActiveSplitScreenPlayerMask(playerMask);
+    g_splitScreenStartedAlone = playerCount == 1;
 #endif
 
     ud.multimode = playerCount;
@@ -637,7 +637,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
 
             VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
-            G_ApplyLocalSavePlayerCount(numplayers);
+            G_ApplyLocalSavePlayers(numplayers, (1u << numplayers) - 1);
 
             Net_WaitForServer();
 
@@ -814,7 +814,9 @@ int32_t G_LoadPlayer(savebrief_t & sv)
     VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
     // some setup first
-    G_ApplyLocalSavePlayerCount(h.numplayers);
+    G_ApplyLocalSavePlayers(h.numplayers, h.getPlayerMask());
+    if (h.playerMask)
+        g_splitScreenStartedAlone = !(h.playerMask & 128);
 
     if (numplayers > 1)
     {
@@ -867,6 +869,8 @@ int32_t G_LoadPlayer(savebrief_t & sv)
     }
 
     sv_postudload();  // ud.m_XXX = ud.XXX
+    if (!g_netServer && !g_netClient)
+        G_SplitScreenGameLoaded();
     sv_viewscreen_cleanup();
     sv_update_app_title(mapidx);
     VM_OnEvent(EVENT_LOADGAME, g_player[screenpeek].ps->i, screenpeek, -1, h.userbytever);
@@ -1243,7 +1247,6 @@ void G_SavePlayerMaybeMulti(savebrief_t & sv, bool isAutoSave)
     }
     else
     {
-        G_ApplyLocalSavePlayerCount(savePlayerCount);
         G_SavePlayer(sv, isAutoSave);
     }
 }
@@ -2027,6 +2030,7 @@ int32_t sv_saveandmakesnapshot(buildvfs_FILE fil, char const *name, int8_t spot,
     // it in a savegame header read
 
     h.numplayers = ud.multimode;
+    h.playerMask = G_GetActiveSplitScreenPlayerMask() | (g_splitScreenStartedAlone ? 0 : 128);
     h.volnum     = ud.volume_number;
     h.levnum     = ud.level_number;
     h.skill      = ud.player_skill;

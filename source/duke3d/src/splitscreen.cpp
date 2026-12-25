@@ -488,6 +488,24 @@ void G_SetActiveSplitScreenPlayerMask(uint32_t playerMask)
     G_UpdateSplitScreenMultiplayerState();
 }
 
+// The save has brought its own player chain and bodies.
+void G_SplitScreenGameLoaded(void)
+{
+    G_UpdateSplitScreenMultiplayerState();
+
+    for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
+    {
+        int32_t const spriteNum = G_FindSplitScreenPlayerSprite(playerNum);
+        if (spriteNum < 0 || g_player[playerNum].ps == nullptr || g_player[playerNum].ps->i != spriteNum)
+            continue;
+
+        if (!G_IsSplitScreenPlayerActive(playerNum))
+            G_SetPlayerSpriteVisible(playerNum, 0);
+        else if (sprite[spriteNum].cstat == CSTAT_SPRITE_INVISIBLE && sprite[spriteNum].extra > 0)
+            G_SetPlayerSpriteVisible(playerNum, 1);
+    }
+}
+
 void G_RebuildActiveInputs(void)
 {
     G_EnsureSplitScreenPlayerCountsInitialized();
