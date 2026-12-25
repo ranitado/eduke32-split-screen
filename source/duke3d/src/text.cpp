@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "menus.h"
 #include "dukematch.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 int32_t g_textstat = RS_AUTO | RS_NOCLIP | RS_TOPLEFT;
 
@@ -705,6 +706,9 @@ void P_DoQuote(int32_t q, DukePlayer_t *p)
     int32_t cq = 0;
 
     if (ud.fta_on == 0 || q < 0 || !(p->gm & MODE_GAME))
+        return;
+
+    if (g_survivalMode && (q & ~MAXQUOTES) == QUOTE_DEAD)  // (Survival's own prompt says how to come back)
         return;
 
     if (q & MAXQUOTES)

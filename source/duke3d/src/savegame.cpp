@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "savegame.h"
 #include "dukematch.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 #include "vfs.h"
 
@@ -637,6 +638,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
         {
             // CODEDUP from non-isExt branch, with simplifying assumptions
 
+            Survival_EndForLoad();
             VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
             DukeMatch_EndForMenu("loading a saved game");
@@ -814,6 +816,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
         return 1;
     }
 
+    Survival_EndForLoad();
     VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
     // some setup first
@@ -1304,6 +1307,16 @@ void G_SavePlayerMaybeMulti(savebrief_t & sv, bool isAutoSave)
         if (!isAutoSave)
         {
             Bstrcpy(apStrings[QUOTE_RESERVED4], "A Duke Match can't be saved");
+            P_DoQuote(QUOTE_RESERVED4, g_player[myconnectindex].ps);
+        }
+        return;
+    }
+
+    if (g_survivalMode)
+    {
+        if (!isAutoSave)
+        {
+            Bstrcpy(apStrings[QUOTE_RESERVED4], "Can't save in Survival");
             P_DoQuote(QUOTE_RESERVED4, g_player[myconnectindex].ps);
         }
         return;

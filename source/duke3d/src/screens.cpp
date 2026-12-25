@@ -39,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "dukematch.h"
 #include "splitscreen.h"
 #include "splitscreen_input.h"
+#include "survival.h"
 
 #define COLOR_RED redcol
 #define COLOR_WHITE whitecol
@@ -404,7 +405,8 @@ static inline void G_MoveClouds(void)
 static void G_DrawCrosshairForPlayer(int32_t const playerNum)
 {
     auto const pPlayer = g_player[playerNum].ps;
-    if (pPlayer == nullptr || pPlayer->newowner != -1 || G_GetAutomapMode(playerNum) != 0 || !ud.crosshair || ud.camerasprite != -1)
+    if (pPlayer == nullptr || pPlayer->newowner != -1 || G_GetAutomapMode(playerNum) != 0 || !ud.crosshair || ud.camerasprite != -1
+        || Survival_HideCrosshair(playerNum))
         return;
 
     ud.returnvar[0] = (160 << 16) - (pPlayer->look_ang << 15);
@@ -839,6 +841,16 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 
     int32_t const mapMode = G_GetAutomapMode(playerNum);
 
+    // Survival: a player waiting to enter, or a dead one looking from elsewhere, has no HUD of their own.
+    if (g_survivalMode && (Survival_PlayerParked(playerNum) || Survival_WatchedPlayer(playerNum) >= 0 || Survival_DownCamera(playerNum)))
+    {
+        G_DrawSplitScreenQuote(playerNum, viewport);
+        Survival_DrawHud(playerNum, viewport.x, viewport.y, viewport.width, viewport.height);
+        videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
+        screenpeek = savedPeek;
+        return;
+    }
+
     if (ud.camerasprite == -1 && mapMode != 2)
     {
         if (pPlayer->newowner >= 0)
@@ -877,6 +889,9 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
     G_DrawDukeMatchHud(playerNum, viewport);
     G_DrawCrosshairForPlayer(playerNum);
     G_DrawSplitScreenTintOverlay(playerNum, viewport);
+
+    if (g_survivalMode)
+        Survival_DrawHud(playerNum, viewport.x, viewport.y, viewport.width, viewport.height);
 
     screenpeek = savedPeek;
 }
@@ -1593,6 +1608,8 @@ void G_DisplayRest(int32_t smoothratio)
 
     auto const pp = g_player[screenpeek].ps;
     bool const haveSplitScreen = G_HaveSplitScreen() != 0;
+    // Survival, one player: down, the camera is outside them, and shows no HUD of their own.
+    bool const survivalAway = g_survivalMode && (Survival_PlayerParked(screenpeek) || Survival_DownCamera(screenpeek));
 #ifdef SPLITSCREEN_MOD_HACKS
     bool const legacySharedSplitTint = !haveSplitScreen;
     auto const pp2View = legacySharedSplitTint ? G_GetSplitScreenPlayer(1) : -1;
@@ -1740,7 +1757,7 @@ void G_DisplayRest(int32_t smoothratio)
     {
         if (ud.overhead_on != 2 || haveSplitScreen)
         {
-            if (!haveSplitScreen)
+            if (!haveSplitScreen && !survivalAway)
             {
                 if (pp->newowner >= 0)
                     G_DrawCameraText(pp->newowner);
@@ -1782,9 +1799,9 @@ void G_DisplayRest(int32_t smoothratio)
     }
     else
     {
-        if (pp->invdisptime > 0) G_DrawInventory(pp);
+        if (pp->invdisptime > 0 && !survivalAway) G_DrawInventory(pp);
 
-        if (VM_OnEvent(EVENT_DISPLAYSBAR, g_player[screenpeek].ps->i, screenpeek) == 0)
+        if (!survivalAway && VM_OnEvent(EVENT_DISPLAYSBAR, g_player[screenpeek].ps->i, screenpeek) == 0)
         {
             if (ud.config.SplitScreenHudStyle == HUD_STYLE_SPLITSCREEN)
             {
@@ -1819,6 +1836,9 @@ void G_DisplayRest(int32_t smoothratio)
         }
 
         G_DrawCrosshairForPlayer(screenpeek);
+
+        if (g_survivalMode)
+            Survival_DrawHud(screenpeek, 0, 0, xdim, ydim);
     }
 
     if (ud.show_level_text && hud_showmapname && g_levelTextTime > 1 && haveSplitScreen)

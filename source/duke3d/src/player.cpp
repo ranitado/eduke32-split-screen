@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "savegame.h"
 #include "dukematch.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 #ifdef __ANDROID__
 #include "android.h"
@@ -747,10 +748,19 @@ notarget:
     srcVect->z -= ZOFFSET6;
 }
 
+// The player an enemy shoots at: the nearest one, or in Survival the one it chases.
+static int A_FindShotTarget(const spritetype *pSprite, int32_t *dist)
+{
+    int32_t playerNum = A_FindPlayer(pSprite, dist);
+    if (g_survivalMode)
+        Survival_RetargetPlayer((int32_t)(pSprite - sprite), &playerNum, dist);
+    return playerNum;
+}
+
 // Hitscan weapon fired from actor (sprite s);
 static void A_PreFireHitscan(const spritetype *pSprite, vec3_t * const srcVect, int32_t * const zvel, int * const shootAng, int const doSpread)
 {
-    int const  playerNum  = A_FindPlayer(pSprite, NULL);
+    int const  playerNum  = A_FindShotTarget(pSprite, NULL);
     auto const pPlayer    = g_player[playerNum].ps;
     int const  playerDist = safeldist(pPlayer->i, pSprite);
 
@@ -761,7 +771,8 @@ static void A_PreFireHitscan(const spritetype *pSprite, vec3_t * const srcVect, 
     if (pSprite->picnum == BOSS1)
         *shootAng = getangle(pPlayer->pos.x - srcVect->x, pPlayer->pos.y - srcVect->y);
 
-    Proj_MaybeAddSpread(doSpread, zvel, shootAng, 256, 128 >> (uint8_t)(pSprite->picnum != BOSS1));
+    int const angRange = 128 >> (uint8_t)(pSprite->picnum != BOSS1);
+    Proj_MaybeAddSpread(doSpread, zvel, shootAng, 256, g_survivalMode ? Survival_EnemyAimSpread(angRange) : angRange);
 }
 
 static int Proj_DoHitscan(int spriteNum, int32_t const cstatmask, const vec3_t * const srcVect, int zvel, int const shootAng, hitdata_t * const hitData)
@@ -1367,7 +1378,7 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
                 else
                 {
                     int32_t   playerDist;
-                    int const playerSprite = g_player[A_FindPlayer(pSprite, &playerDist)].ps->i;
+                    int const playerSprite = g_player[A_FindShotTarget(pSprite, &playerDist)].ps->i;
                     Zvel                   = tabledivide32_noinline((sprite[playerSprite].z - startPos.z) << 8, playerDist + 1);
                     shootAng             = getangle(sprite[playerSprite].x - startPos.x, sprite[playerSprite].y - startPos.y);
                 }
@@ -1526,8 +1537,14 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
             }
             else
             {
-                int const otherPlayer = A_FindPlayer(pSprite, NULL);
-                shootAng           += 16 - (krand() & 31);
+                int const otherPlayer = A_FindShotTarget(pSprite, NULL);
+                if (g_survivalMode && A_CheckEnemySprite(pSprite))
+                {
+                    int const spread = max<int>(Survival_EnemyAimSpread(32), 1);
+                    shootAng += spread / 2 - (krand() % spread);
+                }
+                else
+                    shootAng           += 16 - (krand() & 31);
                 hitData.x         = safeldist(g_player[otherPlayer].ps->i, pSprite);
                 Zvel                  = tabledivide32_noinline((g_player[otherPlayer].ps->opos.z - startPos.z + (3 << 8)) * vel, hitData.x);
             }
@@ -1604,7 +1621,7 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
             else
             {
                 // NOTE: j is a player index
-                j          = A_FindPlayer(pSprite, NULL);
+                j          = A_FindShotTarget(pSprite, NULL);
                 shootAng = getangle(g_player[j].ps->opos.x - startPos.x, g_player[j].ps->opos.y - startPos.y);
                 if (PN(spriteNum) == BOSS3)
                     startPos.z -= MinibossScale(spriteNum, ZOFFSET5);
@@ -1618,6 +1635,14 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
 
                 if (A_CheckEnemySprite(pSprite) && (AC_MOVFLAGS(pSprite, &actor[spriteNum]) & face_player_smart))
                     shootAng = pSprite->ang + (krand() & 31) - 16;
+
+                // Survival: on the easier levels rockets miss more too.
+                if (g_survivalMode && A_CheckEnemySprite(pSprite))
+                {
+                    int const extra = Survival_EnemyAimSpread(32) - 32;
+                    if (extra > 0)
+                        shootAng += extra / 2 - (krand() % extra);
+                }
             }
 
             if (numplayers > 1 && g_netClient)
@@ -1775,7 +1800,7 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
             if (pSprite->extra >= 0)
                 pSprite->shade = -96;
 
-            int const playerSprite = g_player[A_FindPlayer(pSprite, NULL)].ps->i;
+            int const playerSprite = g_player[A_FindShotTarget(pSprite, NULL)].ps->i;
             int const playerDist   = ldist(&sprite[playerSprite], pSprite);
 
             Zvel = -playerDist >> 1;
@@ -1804,7 +1829,7 @@ static int32_t A_ShootHardcoded(int spriteNum, int projecTile, int shootAng, vec
             }
             else if (pSprite->statnum != STAT_EFFECTOR)
             {
-                int const otherPlayer = A_FindPlayer(pSprite, NULL);
+                int const otherPlayer = A_FindShotTarget(pSprite, NULL);
                 Zvel                  = tabledivide32_noinline((g_player[otherPlayer].ps->opos.z - startPos.z) * 512,
                                               safeldist(g_player[otherPlayer].ps->i, pSprite));
             }
@@ -1935,6 +1960,9 @@ int A_ShootWithZvel(int const spriteNum, int const projecTile, int const forceZv
     }
     else
     {
+        if (g_survivalMode)
+            Survival_OnEnemyShot(spriteNum);
+
         shootAng = pSprite->ang;
         startPos = pSprite->xyz;
         startPos.z -= (((pSprite->yrepeat * tilesiz[pSprite->picnum].y)<<1) - ZOFFSET6);
@@ -4007,6 +4035,9 @@ void P_DropWeapon(int const playerNum)
     auto const pPlayer       = g_player[playerNum].ps;
     int const  currentWeapon = PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike);
 
+    if (g_survivalMode && Survival_DropArsenal(playerNum))
+        return;
+
     if ((unsigned)currentWeapon >= MAX_WEAPONS)
         return;
 
@@ -4456,6 +4487,13 @@ void P_FragPlayer(int playerNum)
     if (g_dukeMatchMode && (pSprite->pal != 1 || (pSprite->cstat & 32768)))
     {
         DukeMatch_Frag(pPlayer->frag_ps, playerNum);
+        pPlayer->frag_ps = playerNum;
+    }
+    else if (g_survivalMode)
+    {
+        // A team mate's kill (friendly fire turned on) counts no frag; everybody gets a banner about it.
+        if (pPlayer->frag_ps != playerNum)
+            Survival_TeamKill(pPlayer->frag_ps, playerNum);
         pPlayer->frag_ps = playerNum;
     }
     else if ((g_netServer || ud.multimode > 1) && (pSprite->pal != 1 || (pSprite->cstat & 32768)))
@@ -5092,7 +5130,7 @@ static void P_ProcessWeapon(int playerNum)
 
 void P_EndLevel(void)
 {
-    if (g_dukeMatchMode)  // the limits of the match end it
+    if (g_dukeMatchMode || g_survivalMode)  // the match's limits end it, and no exit ends a Survival game
         return;
 
     for (bssize_t TRAVERSE_CONNECT(playerNum))
@@ -6348,6 +6386,8 @@ RECHECK:
                     default:
                         if (A_CheckEnemySprite(&sprite[pPlayer->actorsqu]))
                             P_AddKills(pPlayer, 1);
+                        if (g_survivalMode)
+                            Survival_EnemyStomped(pPlayer->actorsqu, playerNum);
                         A_DeleteSprite(pPlayer->actorsqu);
                         break;
                 }

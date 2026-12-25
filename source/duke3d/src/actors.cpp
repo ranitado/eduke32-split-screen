@@ -34,6 +34,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "input.h"
 #include "microprofile.h"
 #include "screens.h"
+#include "survival.h"
 
 #if KRANDDEBUG
 # define ACTOR_STATIC
@@ -306,6 +307,8 @@ void A_RadiusDamageObject_Internal(int const spriteNum, int const otherSprite, i
 
             dmgActor.htowner = pSprite->owner;
         }
+        else if (g_survivalMode && pOther->picnum != RADIUSEXPLOSION && pSprite->owner >= 0)
+            dmgActor.htowner = pSprite->owner;  // Survival: a rocket whose shooter died is still its shooter's
     }
 }
 
@@ -576,7 +579,7 @@ static int32_t A_CheckNeedZUpdate(int32_t spriteNum, int32_t zChange, int32_t *p
 
     if ((pSprite->cstat & CSTAT_SPRITE_ALIGNMENT_FLOOR) == 0)
     {
-        int const clipDist = A_GetClipdist(spriteNum);
+        int const clipDist = A_GetFloorTestDist(spriteNum);
         VM_GetZRange(spriteNum, ceilhit, florhit, pSprite->statnum == STAT_PROJECTILE ? clipDist << 3 : clipDist);
     }
 
@@ -625,13 +628,13 @@ int A_GetClipdist(int spriteNum)
         else if (A_CheckEnemySprite(pSprite))
         {
             if (pSprite->xrepeat > 60)
-                clipDist = 1024;
+                clipDist = Survival_EnemyClipDist(spriteNum, 1024);
 #ifndef EDUKE32_STANDALONE
             else if (!FURY && pSprite->picnum == LIZMAN)
-                clipDist = 292;
+                clipDist = g_survivalMode ? 192 : 292;  // Survival: as wide as a trooper (diagonal doorways)
 #endif
-            else if (!A_CheckSpriteFlags(spriteNum, SFLAG_BADGUY))
-                clipDist = 192;
+            else if (!A_CheckSpriteFlags(spriteNum, SFLAG_BADGUY) || g_survivalMode)
+                clipDist = 192;  // (Survival: the Protector Drones too, else 320: too wide for many doorways)
         }
     }
 
@@ -686,6 +689,10 @@ int32_t A_MoveSpriteClipdist(int32_t spriteNum, vec3_t const &change, uint32_t c
         pSprite->z += diffZ >> 1;
     }
 
+    // Survival: the sector of its own storey, never one of another storey overlapping it on the map.
+    if (g_survivalMode && isEnemy && newSectnum >= 0 && newSectnum != pSprite->sectnum)
+        newSectnum = Survival_OwnStorey(spriteNum, newSectnum, pSprite->z - (diffZ >> 1));
+
     // Testing: For some reason the assert below this was tripping for clients
     EDUKE32_UNUSED int16_t   dbg_ClipMoveSectnum = newSectnum;
 
@@ -695,10 +702,15 @@ int32_t A_MoveSpriteClipdist(int32_t spriteNum, vec3_t const &change, uint32_t c
         if (newSectnum < 0 || ((actor[spriteNum].stayput >= 0 && actor[spriteNum].stayput != newSectnum)
                 || ((g_tile[pSprite->picnum].flags & SFLAG_NOWATERSECTOR) && sector[newSectnum].lotag == ST_1_ABOVE_WATER)
 #ifndef EDUKE32_STANDALONE
-                || (!FURY && pSprite->picnum == BOSS2 && pSprite->pal == 0 && sector[newSectnum].lotag != ST_3)
+                || (!FURY && pSprite->picnum == BOSS2 && (g_survivalMode ? !Survival_EmperorMayEnter(newSectnum)
+                                                                         : (pSprite->pal == 0 && sector[newSectnum].lotag != ST_3)))
                 || (!FURY && (pSprite->picnum == BOSS1 || pSprite->picnum == BOSS2) && sector[newSectnum].lotag == ST_1_ABOVE_WATER)
                 || (!FURY && sector[oldSectnum].lotag != ST_1_ABOVE_WATER && sector[newSectnum].lotag == ST_1_ABOVE_WATER
                     && (pSprite->picnum == LIZMAN || (pSprite->picnum == LIZTROOP && pSprite->zvel == 0)))
+                // Survival: no walking into water, under a ledge it stands against, or into a pocket too narrow for it.
+                || (g_survivalMode && newSectnum != oldSectnum
+                    && ((sector[newSectnum].lotag == ST_1_ABOVE_WATER && Survival_KeepOutOfWater(spriteNum))
+                        || Survival_KeepOutOfWall(spriteNum, newSectnum) || Survival_KeepOutOfPocket(spriteNum, newSectnum)))
 #endif
                 ))
         {
@@ -1345,7 +1357,22 @@ int A_IncurDamage(int const spriteNum)
         if (VM_OnEvent(EVENT_PREACTORDAMAGE, spriteNum, playerNum, playerDist, 0))
             return -1;
 
+        if (g_survivalMode)
+        {
+            // A bigger enemy shrinks only once enough shrinker hits add up.
+            if (pActor->htpicnum == SHRINKSPARK && !Survival_ShrinkHit(spriteNum))
+            {
+                pActor->htextra = -1;
+                return -1;
+            }
+
+            pActor->htextra = Survival_ScaleEnemyDamage(spriteNum, pActor->htowner, pActor->htextra);
+        }
+
         pSprite->extra -= pActor->htextra;
+
+        if (g_survivalMode)
+            Survival_AfterEnemyDamage(spriteNum, pActor->htowner, pActor->htextra);
 
         if ((unsigned)pSprite->owner < MAXSPRITES && sprite[pSprite->owner].statnum < MAXSTATUS && STANDALONE_EVAL(true, pSprite->picnum != RECON))
             pSprite->owner = pActor->htowner;
@@ -1377,6 +1404,19 @@ int A_IncurDamage(int const spriteNum)
                 }
         }
 #endif
+        if (g_survivalMode)
+        {
+            // Just back in a wave: no hit at all from enemies or team mates.
+            if (Survival_PlayerProtected(playerNum, pActor->htowner))
+            {
+                pActor->htowner = -1;
+                pActor->htextra = -1;
+                return -1;
+            }
+
+            pActor->htextra = Survival_ScalePlayerDamage(playerNum, pActor->htowner, pActor->htextra, pActor->htpicnum);
+        }
+
         pSprite->extra -= pActor->htextra;
 
         if (pActor->htowner >= 0 && pSprite->extra <= 0 && STANDALONE_EVAL(true, pActor->htpicnum != FREEZEBLAST))
@@ -1554,6 +1594,20 @@ ACTOR_STATIC void G_MovePlayers(void)
         auto &     thisPlayer = g_player[playerNum];
         auto const pPlayer    = thisPlayer.ps;
 
+        // Survival: a player waiting to enter has no body yet.
+        if (Survival_PlayerParked(playerNum))
+        {
+            // Its script, which asks for the button that enters, doesn't run.
+            if (Survival_CheckRespawn(playerNum, TEST_SYNC_KEY(thisPlayer.input.bits, SK_OPEN)))
+            {
+                AC_ACTION_ID(actor[spriteNum].t_data) = 0;
+                P_ResetMultiPlayer(playerNum);
+                P_UpdateScreenPal(pPlayer);
+            }
+            spriteNum = nextSprite;
+            continue;
+        }
+
         if (pSprite->owner >= 0)
         {
             if (pPlayer->newowner >= 0)  //Looking thru the camera
@@ -1651,7 +1705,7 @@ ACTOR_STATIC void G_MovePlayers(void)
                     >> 2);
                 }
 
-                if (ud.god)
+                if (ud.god && !Survival_GodBlocked(playerNum))
                 {
                     pSprite->extra = pPlayer->max_player_health;
                     pSprite->cstat = 257;
@@ -2271,6 +2325,23 @@ ACTOR_STATIC void G_MoveStandables(void)
                     for (j=0; j<5; j++)
                         RANDOMSCRAP(pSprite, spriteNum);
 
+                    // Survival: the blast comes where the laser was crossed.
+                    if (g_survivalMode && actor[spriteNum].t_data[8] > 0)
+                    {
+                        int32_t const reach   = actor[spriteNum].t_data[8];
+                        vec2_t const  contact = { pSprite->x + mulscale14(reach, sintable[(T6(spriteNum)+512)&2047]),
+                                                  pSprite->y + mulscale14(reach, sintable[T6(spriteNum)&2047]) };
+                        int16_t       contactSect = pSprite->sectnum;
+
+                        updatesector(contact.x, contact.y, &contactSect);
+                        if (contactSect >= 0)
+                        {
+                            pSprite->xy = contact;
+                            pSprite->z -= (3<<8);  // the laser's height
+                            changespritesect(spriteNum, contactSect);
+                        }
+                    }
+
                     int const dmg = pSprite->extra;
                     A_RadiusDamage(spriteNum, g_tripbombRadius, dmg>>2, dmg>>1, dmg-(dmg>>2), dmg);
 
@@ -2382,6 +2453,7 @@ ACTOR_STATIC void G_MoveStandables(void)
 
                 if (hitSprite >= 0 && actor[spriteNum].t_data[6] != 1)
                 {
+                    actor[spriteNum].t_data[8] = actor[spriteNum].lastv.x;  // (where: Survival)
                     actor[spriteNum].t_data[6] = 3;
                     T3(spriteNum) = 13;
                     A_PlaySound(LASERTRIP_ARMING,spriteNum);
@@ -2411,6 +2483,8 @@ ACTOR_STATIC void G_MoveStandables(void)
                 //                if( Actor[i].lastvx != x && lTripBombControl & TRIPBOMB_TRIPWIRE)
                 if (actor[spriteNum].lastv.x != hitDist && actor[spriteNum].t_data[6] != 1)
                 {
+                    if (hitDist < actor[spriteNum].lastv.x)  // (stepped out of it: it goes off on its wall)
+                        actor[spriteNum].t_data[8] = hitDist;
                     actor[spriteNum].t_data[6] = 3;
                     T3(spriteNum) = 13;
                     A_PlaySound(LASERTRIP_ARMING, spriteNum);
@@ -3695,7 +3769,9 @@ ACTOR_STATIC void G_MoveWeapons(void)
                                 int const playerNum = P_Get(moveSprite);
                                 A_PlaySound(PISTOL_BODYHIT, moveSprite);
 
-                                if (pSprite->picnum == SPIT)
+                                // (Survival: not on a player the hit can't hurt.)
+                                if (pSprite->picnum == SPIT
+                                    && (!g_survivalMode || (!Survival_PlayerProtected(playerNum, pSprite->owner) && sprite[moveSprite].extra > 0)))
                                     P_HandleBeingSpitOn(g_player[playerNum].ps);
                             }
                             break;
@@ -3984,6 +4060,13 @@ ACTOR_STATIC void G_MoveTransports(void)
         int const sectNum    = SECT(spriteNum);
         int const sectLotag  = sector[sectNum].lotag;
         int const onFloor    = T5(spriteNum);  // ONFLOORZ
+
+        // Survival: teleporter pads do nothing, for players, enemies and shots alike. Water still works.
+        if (g_survivalMode && sectLotag == 0 && onFloor)
+        {
+            spriteNum = nextSprite;
+            continue;
+        }
 
         if (T1(spriteNum) > 0)
             T1(spriteNum)--;
@@ -4757,7 +4840,10 @@ ACTOR_STATIC void G_MoveActors(void)
 
                     int const newSprite = A_Spawn(spriteNum, EXPLOSION2);
                     A_PlaySound(LASERTRIP_EXPLODE, newSprite);
-                    A_Spawn(spriteNum, PIGCOP);
+                    if (g_survivalMode)
+                        Survival_ReconPilot(spriteNum);
+                    else
+                        A_Spawn(spriteNum, PIGCOP);
                     P_AddKills(P_GetKiller(spriteNum, g_player[myconnectindex].ps), 1);
                     DELETE_SPRITE_AND_CONTINUE(spriteNum);
                 }
@@ -4766,8 +4852,10 @@ ACTOR_STATIC void G_MoveActors(void)
             }
             else
             {
-                if (pSprite->z > actor[spriteNum].floorz-(48<<8))
-                    pSprite->z = actor[spriteNum].floorz-(48<<8);
+                // Survival: low enough for doors, it follows the way to the players.
+                int const floorGap = g_survivalMode ? (16<<8) : (48<<8);
+                if (pSprite->z > actor[spriteNum].floorz-floorGap)
+                    pSprite->z = actor[spriteNum].floorz-floorGap;
             }
 
             int32_t playerDist;
@@ -4808,8 +4896,12 @@ ACTOR_STATIC void G_MoveActors(void)
                 {
                     int const zDiff = pPlayer->pos.z - pSprite->z;
 
-                    if (klabs(zDiff) < (48 << 8))
+                    // Survival: a height it can't get to doesn't hold it for good: after 3 s it goes on.
+                    if (klabs(zDiff) < (48 << 8) || (g_survivalMode && ++pData[2] > GAMETICSPERSEC*3))
+                    {
                         pData[0] = 3;
+                        pData[2] = 0;
+                    }
                     else
                         pSprite->z += ksgn(pPlayer->pos.z - pSprite->z) << 10;
                 }
@@ -7344,6 +7436,10 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
                         if (pSector->lotag != ST_30_ROTATE_RISE_BRIDGE && pSector->lotag != ST_31_TWO_WAY_TRAIN && pSector->lotag != 0
                             && pSprite->sectnum == pPlayer->cursectnum)
                             j = 0;
+
+                // Survival: nor while an enemy stands in it (it would crush it).
+                if (g_survivalMode && j == 1 && (pSector->lotag&0xff) != ST_27_STRETCH_BRIDGE && Survival_HoldDoor(pSprite->sectnum))
+                    j = 0;
 
                 if (j == 1)
                 {

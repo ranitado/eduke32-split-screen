@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //-------------------------------------------------------------------------
 
 #include "splitscreen.h"
+#include "survival.h"
 
 #include "build.h"
 #include "cmdline.h"
@@ -691,12 +692,13 @@ int32_t G_AddSplitScreenPlayer(int32_t const playerNum)
         input = G_FindFreePad(playerNum);
     G_SetActiveInput(playerNum, input != SPLITSCREEN_INPUT_NONE ? input : G_FindFreeKeyboard(playerNum), "joins");
 
-    if (g_splitScreenStartedAlone && !g_dukeMatchMode)
+    if (g_splitScreenStartedAlone && !g_dukeMatchMode && !g_survivalMode)  // (these keep their own rules)
         ud.m_coop = ud.coop = 1;
 
     G_UpdateSplitScreenMultiplayerState();
     G_SetupJoinedSplitScreenPlayer(playerNum);
     G_UpdateSplitScreenMultiplayerState();
+    Survival_PlayerJoined(playerNum);
     G_UpdateScreenArea();
     pub = NUMPAGES;
     pus = NUMPAGES;
@@ -734,6 +736,7 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
     --g_splitScreenActivePlayerCount;
     G_SetActiveInput(playerNum, SPLITSCREEN_INPUT_NONE, "leaves");
 
+    Survival_PlayerLeaves(playerNum);
     G_SetPlayerSpriteVisible(playerNum, 0);
     G_UpdateSplitScreenMultiplayerState();
     DukeMatch_OnHumanLeft(playerNum);

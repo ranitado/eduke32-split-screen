@@ -29,6 +29,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sbar.h"
 #include "dukematch.h"
 #include "splitscreen.h"
+#include "survival.h"
+#include "arena.h"
 
 #include "vfs.h"
 
@@ -652,6 +654,13 @@ void P_MoveToRandomSpawnPoint(int playerNum)
         }
     }
 
+    if (g_survivalMode)
+    {
+        int32_t const start = Survival_PickPlayerSpawn(playerNum);
+        if (start >= 0)
+            i = start;
+    }
+
     if ((unsigned)i >= (unsigned)g_playerSpawnCnt)
         i %= g_playerSpawnCnt;
 
@@ -673,6 +682,22 @@ void P_MoveToRandomSpawnPoint(int playerNum)
     p.bobpos     = p.pos.xy;
     p.cursectnum = g_playerSpawnPoints[i].sect;
     p.q16ang     = fix16_from_int(g_playerSpawnPoints[i].ang);
+
+    if (g_survivalMode)
+    {
+        // Facing the open way, not a wall; between waves beside a living team mate.
+        int32_t ang = Survival_PlayerSpawnAngle(playerNum, g_playerSpawnPoints[i].ang);
+        vec3_t  pos;
+        int16_t sect;
+
+        if (Survival_RespawnBesideTeam(playerNum, &pos, &sect, &ang))
+        {
+            p.opos = p.pos = pos;
+            p.bobpos       = pos.xy;
+            p.cursectnum   = sect;
+        }
+        p.q16ang = fix16_from_int(ang);
+    }
 
     sprite[p.i].cstat = CSTAT_SPRITE_BLOCK + CSTAT_SPRITE_BLOCK_HITSCAN;
 }
@@ -1448,6 +1473,8 @@ void G_NewGame(int volumeNum, int levelNum, int skillNum)
     auto &p0 = *g_player[0].ps;
     Test_HoldCommands const testHold;
 
+    Survival_OnNewGame();
+
     gameHandleEvents();
 
     if (ud.skill_voice > 0 && ud.config.SoundToggle)
@@ -2082,6 +2109,12 @@ int G_EnterLevel(int gameMode)
 
     p0.q16ang = fix16_from_int(playerAngle);
 
+    if (g_survivalMode)
+    {
+        Arena_ApplyBoardPatch();
+        Survival_AddMapItems();
+    }
+
     NET_75_CHECK++; // resetpspritevars attempts to insert player 0's sprite, which isn't going to work because we don't have
                     // the STAT_NETALLOC sprites allocated yet.
 
@@ -2090,7 +2123,7 @@ int G_EnterLevel(int gameMode)
 
     prelevel(gameMode);
 
-    if (!G_HaveUserMap() && !g_dukeMatchMode)
+    if (!G_HaveUserMap() && !g_dukeMatchMode && !g_survivalMode)
         CONFIG_SetSplitScreenLevelProgress(g_addonNum, ud.volume_number, ud.level_number, 0, p0.max_secret_rooms, 0);
 
     G_AlignWarpElevators();
@@ -2173,6 +2206,8 @@ int G_EnterLevel(int gameMode)
         if (!VM_OnEventWithReturn(EVENT_ENTERLEVEL, g_player[i].ps->i, i, 0))
             break;
     }
+
+    Survival_OnLevelEntered();
 
     if (G_HaveUserMap())
         OSD_Printf(OSDTEXT_YELLOW "User Map: %s\n", boardfilename);

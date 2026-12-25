@@ -47,6 +47,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "dukematch.h"
 #include "splitscreen.h"
 #include "splitscreen_input.h"
+#include "survival.h"
 
 #ifdef __ANDROID__
 #include "android.h"
@@ -135,7 +136,7 @@ static uint8_t g_localPerPlayerPickupMask[MAXPLAYERS][bitmap_size(MAXSPRITES)];
 
 int32_t G_LocalPerPlayerPickupsEnabled(void)
 {
-    return ud.weaponsharing && ud.coop == 1 && g_fakeMultiMode > 1;
+    return ud.weaponsharing && ud.coop == 1 && g_fakeMultiMode > 1 && !g_survivalMode;
 }
 
 int32_t G_IsLocalPerPlayerPickup(int32_t picnum)
@@ -1145,6 +1146,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     g_visibility = (playerVis <= 0) ? 0 : (int32_t)(playerVis * visibilityScale);
 
     CAMERA(sect) = pPlayer->cursectnum;
+    int downCamera = 0;  // Survival: a down player's camera on this Duke
 
     G_DoInterpolations(smoothRatio);
     G_AnimateCamSprite(smoothRatio);
@@ -1315,7 +1317,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     #ifdef USE_OPENGL
             else if (videoGetRenderMode() >= REND_POLYMOST)
             {
-                if (ud.screen_tilting
+                if (ud.screen_tilting && !(g_survivalMode && Survival_DownCamera(playerNum))
     #ifdef SPLITSCREEN_MOD_HACKS
                     && !g_fakeMultiMode
     #endif
@@ -1363,7 +1365,10 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
                 CAMERA(pos.z) += zAdd;
             }
 
-            if (pPlayer->over_shoulder_on)
+            if (g_survivalMode)
+                downCamera = Survival_CameraPlace(playerNum, smoothRatio, &CAMERA(pos), &CAMERA(sect), &CAMERA(q16ang), &CAMERA(q16horiz));
+
+            if (pPlayer->over_shoulder_on && !downCamera)
             {
                 CAMERA(pos.z) -= 3072;
 
@@ -1401,7 +1406,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
         if (sprite[pPlayer->i].pal == 1)
             CAMERA(pos.z) -= ZOFFSET7;
 
-        if (pPlayer->newowner < 0 && pPlayer->spritebridge == 0)
+        if (pPlayer->newowner < 0 && pPlayer->spritebridge == 0 && !downCamera)
         {
             // NOTE: when shrunk, p->pos.z can be below the floor.  This puts the
             // camera into the sector again then.
@@ -1486,6 +1491,8 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 #endif
             renderDrawMasks();
 #endif
+            if (g_survivalMode)
+                Survival_ViewDrawn(CAMERA(pos), CAMERA(q16ang), CAMERA(q16horiz), smoothRatio);
         }
 
         if (g_screenCapture)
@@ -1614,11 +1621,20 @@ static bool G_DrawSplitScreenRooms(int32_t const smoothRatio)
         if (G_GetSplitScreenViewport(viewIndex, &viewport) != 0 || viewport.width <= 0 || viewport.height <= 0)
             continue;
 
+        // Survival: black while waiting to enter (its HUD paints that); a dead player watches a team mate.
+        if (Survival_PlayerParked(playerNum))
+            continue;
+
+        int const watched      = Survival_WatchedPlayer(playerNum);
+        int const roomsPlayer  = watched >= 0 ? watched : playerNum;
+
         videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
-        screenpeek = playerNum;
+        screenpeek = roomsPlayer;
         g_splitScreenTallAspect = G_IsTallViewport(viewport) ? viewport.width / (float)viewport.height : 0.f;
         g_splitScreenFovOffset = G_GetSplitScreenFovOffset(playerCount, viewIndex);
-        G_DrawRooms(playerNum, smoothRatio);
+        g_survivalViewer = playerNum;
+        G_DrawRooms(roomsPlayer, smoothRatio);
+        g_survivalViewer = -1;
         g_splitScreenFovOffset = 0;
         g_splitScreenTallAspect = 0.f;
         parallaxstretch = 0;
@@ -4138,6 +4154,12 @@ static inline void G_DoEventAnimSprites(int tspriteNum)
     spriteext[tsprOwner].tspr = NULL;
 }
 
+// Seen from behind (F7, or a down player's camera in Survival).
+static inline int G_ThirdPersonView(int const playerNum)
+{
+    return g_player[playerNum].ps->over_shoulder_on > 0 || Survival_CameraDuke(playerNum);
+}
+
 void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura, int32_t smoothratio)
 {
     MICROPROFILE_SCOPEI("Game", EDUKE32_FUNCTION, MP_YELLOWGREEN);
@@ -4325,6 +4347,9 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             t->z -= mulscale16(65536-smoothratio,pSprite->z-actor[i].bpos.z);
         }
 
+        if (g_survivalMode && Survival_LifeSymbolTSprite(t, i, oura))  // the extra life's "+1": placed for this view
+            continue;
+
         const int32_t sect = pSprite->sectnum;
 
         curframe = AC_CURFRAME(actor[i].t_data);
@@ -4384,7 +4409,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             {
                 int const playerNum = P_Get(pSprite->owner);
 
-                if (display_mirror == 0 && playerNum == screenpeek && g_player[playerNum].ps->over_shoulder_on == 0)
+                if (display_mirror == 0 && playerNum == screenpeek && !G_ThirdPersonView(playerNum))
                     t->xrepeat = 0;
                 else
                 {
@@ -4486,7 +4511,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             if (t->pal == 1)
                 t->z -= ZOFFSET7;
 
-            if (g_player[playerNum].ps->over_shoulder_on > 0 && g_player[playerNum].ps->newowner < 0)
+            if (G_ThirdPersonView(playerNum) && g_player[playerNum].ps->newowner < 0)
             {
                 t->ang = fix16_to_int(
                 g_player[playerNum].ps->q16ang
@@ -4514,7 +4539,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
                     targetang = clamp(targetang, -128, 128);
                     t->ang += targetang;
                 }
-                else if (!display_mirror)
+                else if (!display_mirror && Survival_CameraDuke(playerNum) != 1)
                     t->cstat |= 2;
             }
 
@@ -4597,7 +4622,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
 #endif
             if (ud.camerasprite == -1 && g_player[playerNum].ps->newowner == -1)
             {
-                if (pSprite->owner >= 0 && display_mirror == 0 && g_player[playerNum].ps->over_shoulder_on == 0)
+                if (pSprite->owner >= 0 && display_mirror == 0 && !G_ThirdPersonView(playerNum))
                 {
                     if ((!g_netServer && ud.multimode < 2) || ((g_netServer || ud.multimode > 1) && playerNum == screenpeek))
                     {
@@ -5409,9 +5434,9 @@ void G_HandleLocalKeys(void)
                 KB_ClearKeyDown(sc_F2);
 
 FAKE_F2:
-                if (g_dukeMatchMode)
+                if (g_dukeMatchMode || g_survivalMode)
                 {
-                    G_SavePlayerMaybeMulti(g_lastusersave);  // says that a match can't be saved
+                    G_SavePlayerMaybeMulti(g_lastusersave);  // says that this mode can't be saved
                     return;
                 }
 
@@ -6782,6 +6807,7 @@ void G_UpdatePlayerFromMenu(void)
 void G_BackToMenu(void)
 {
     DukeMatch_EndForMenu("back to the menu");
+    Survival_EndForMenu("back to the title");
 
     boardfilename[0] = 0;
     if (ud.recstat == 1) G_CloseDemoWrite();
@@ -6827,6 +6853,27 @@ static int G_EndOfLevel(void)
 
     P_SetGamePalette(&p, BASEPAL, 0);
     P_UpdateScreenPal(&p);
+
+    if (g_survivalMode)
+    {
+        int32_t playAgain = 1;  // (a restarted level: from its first wave)
+
+        if (p.gm & MODE_EOL)
+        {
+            ready2send = 0;
+            Survival_ResultsScreen();
+            playAgain = Survival_LevelEnded() == 1;
+        }
+
+        if (playAgain)
+        {
+            Survival_StartGame();
+            return 1;
+        }
+
+        G_BackToMenu();
+        return 2;
+    }
 
     if (p.gm & MODE_EOL)
     {
@@ -7699,7 +7746,7 @@ MAIN_LOOP_RESTART:
         g_splitScreenResumeNewGame = 0;
         Menu_ResumeNewGameAfterAddonRelaunch(gameMode, playerCount, volumeNum, levelNum, skillNum);
     }
-    else if (DukeMatch_ConsumeCommandLineStart())
+    else if (DukeMatch_ConsumeCommandLineStart() || Survival_ConsumeCommandLineStart())
         ud.warp_on = 2;  // it is running already
 
     if(g_netClient)
@@ -7834,6 +7881,10 @@ MAIN_LOOP_RESTART:
                         g_frameJustDrawn = false;
                         Net_GetPackets();
                         G_DoMoveThings();
+
+                        // Survival soak tests (sv_speed): more game tics per frame.
+                        for (int i = 1; g_survivalMode && i < g_survivalSpeed && (myplayer.gm & (MODE_GAME|MODE_EOL|MODE_RESTART)) == MODE_GAME; i++)
+                            G_DoMoveThings();
                     }
 
                 }
@@ -7856,6 +7907,7 @@ MAIN_LOOP_RESTART:
         g_gameUpdateAndDrawTime = g_gameUpdateTime + (double)g_lastFrameDuration * 1000.0 / (double)timerGetNanoTickRate();
 
         G_DoCheats();
+        Survival_MainLoopUpdate();
 
         if (myplayer.gm & MODE_NEWGAME)
             goto MAIN_LOOP_RESTART;
@@ -8026,6 +8078,7 @@ int G_DoMoveThings(void)
     {
         g_globalRandom = krand();
         A_MoveDummyPlayers();//ST 13
+        Survival_Tick();
     }
 
     for (bssize_t TRAVERSE_CONNECT(i))

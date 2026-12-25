@@ -581,6 +581,18 @@
     <ClCompile Include="..\..\source\duke3d\src\testmode.cpp">
       <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\arena.cpp">
+      <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\survival.cpp">
+      <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\survival_camera.cpp">
+      <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\survival_hud.cpp">
+      <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\..\source\duke3d\src\text.cpp">
       <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
     </ClCompile>
