@@ -303,6 +303,9 @@ void G_CheckCommandLine(int32_t argc, char const * const * argv)
             {
                 shortopt = 0;
 
+                if (Test_ParseCommandLineArg(c+1, argc, argv, &i))
+                    continue;
+
                 if (!Bstrcasecmp(c+1, "?") || !Bstrcasecmp(c+1, "help") || !Bstrcasecmp(c+1, "-help"))
                 {
                     G_ShowParameterHelp();

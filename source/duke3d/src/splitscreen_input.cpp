@@ -1542,6 +1542,20 @@ int32_t G_CheckSplitScreenContinueInput(void)
     return G_CheckSplitScreenContinueInputLocal();
 }
 
+int32_t G_GetSplitScreenConfigMenu(int32_t const playerNum, int32_t * const entry, char * const text, int32_t const textSize)
+{
+    auto const &menu = g_splitScreenConfigMenu[playerNum];
+
+    *entry = menu.current;
+    if (textSize > 0)
+    {
+        text[0] = '\0';
+        if (menu.page != SPLIT_CONFIG_MENU_CLOSED)
+            G_FormatSplitScreenConfigMenuLine(playerNum, G_GetControllerProfileForPlayer(playerNum), text, textSize);
+    }
+    return menu.page;
+}
+
 void G_DrawSplitScreenConfigMenus(void)
 {
     if (!G_HaveSplitScreen())

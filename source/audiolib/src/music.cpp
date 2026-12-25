@@ -24,6 +24,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "music.h"
 
 #include "compat.h"
+#include "driver_sdl.h"
 #include "drivers.h"
 #include "midi.h"
 #include "multivoc.h"
@@ -51,6 +52,12 @@ const char *MUSIC_ErrorString(int const ErrorNumber)
 int MUSIC_Init(int SoundCard)
 {
     int detected = 0;
+
+#if defined _WIN32 && !defined EDUKE32_UWP && defined RENDERTYPESDL
+    // Background mode: Windows' own synthesizer can't be silenced here, the OPL3 one is mixed.
+    if (SoundCard == ASS_WinMM && SDLDrv_BackgroundMuted())
+        SoundCard = ASS_OPL3;
+#endif
 
     if (SoundCard == ASS_AutoDetect)
     {

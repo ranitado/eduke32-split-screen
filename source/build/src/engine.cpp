@@ -11950,6 +11950,10 @@ int32_t videoSetGameMode(char davidoption, int32_t daupscaledxdim, int32_t daups
 #endif
     daupscaledxdim = max(640, daupscaledxdim);
     daupscaledydim = max(400, daupscaledydim);
+    // Background mode is always windowed (videoSetMode): asked for full screen, the mode is still the
+    // same one, so no reset of the whole renderer on every level start.
+    if (engineBackgroundMode())
+        davidoption = 0;
 
     if (in3dmode() && videomodereset == 0 && (davidoption == fullscreen) && (r_displayindex == g_displayindex)
         && (xres == daupscaledxdim) && (yres == daupscaledydim) && (bpp == dabpp) && (upscalefactor == daupscalefactor))

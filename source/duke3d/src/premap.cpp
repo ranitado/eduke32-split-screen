@@ -1432,6 +1432,7 @@ end_vol4a:
 void G_NewGame(int volumeNum, int levelNum, int skillNum)
 {
     auto &p0 = *g_player[0].ps;
+    Test_HoldCommands const testHold;
 
     gameHandleEvents();
 
@@ -1909,6 +1910,8 @@ static void G_CheckIfStateless()
 
 int G_EnterLevel(int gameMode)
 {
+    Test_HoldCommands const testHold;
+
     vote_map = vote_episode = voting = -1;
 
     ud.respawn_monsters  = ud.m_respawn_monsters;

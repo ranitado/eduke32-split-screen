@@ -66,12 +66,29 @@ char SDLAudioDriverName[16];
 char *SDLAudioDriverNameEnv;
 #endif
 
+// EDUKE32_BACKGROUND=1 (Windows test runs): everything is mixed as usual, then not played (the
+// master volume at 0). EDUKE32_BACKGROUND_SOUND=1 keeps the sound.
+static int Muted;
+
+int SDLDrv_BackgroundMuted(void)
+{
+#if defined _WIN32 && !defined EDUKE32_UWP
+    char const *const background = getenv("EDUKE32_BACKGROUND"), *const sound = getenv("EDUKE32_BACKGROUND_SOUND");
+    return background && background[0] && strcmp(background, "0") != 0 && !(sound && sound[0] && strcmp(sound, "0") != 0);
+#else
+    return 0;
+#endif
+}
+
 static void fillData(void * userdata, Uint8 * ptr, int remaining)
 {
     UNREFERENCED_PARAMETER(userdata);
 
     if (!MixBuffer || !MixCallBack)
       return;
+
+    Uint8 *const start = ptr;
+    int const length = remaining;
 
     while (remaining > 0)
     {
@@ -99,6 +116,9 @@ static void fillData(void * userdata, Uint8 * ptr, int remaining)
             remaining -= len;
         }
     }
+
+    if (Muted)
+        memset(start, 0, length);
 }
 
 int SDLDrv_GetError(void) { return ErrorCode; }
@@ -181,6 +201,8 @@ int SDLDrv_PCM_Init(int *mixrate, int *numchannels, void * initdata)
 #ifdef __ANDROID__
     chunksize = droidinfo.audio_buffer_size;
 #endif
+
+    Muted = SDLDrv_BackgroundMuted();
 
     SDL_AudioSpec spec = {};
 

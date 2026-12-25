@@ -275,6 +275,7 @@
     <ClInclude Include="..\..\source\duke3d\src\soundefs.h" />
     <ClInclude Include="..\..\source\duke3d\src\sounds.h" />
     <ClInclude Include="..\..\source\duke3d\src\startwin.game.h" />
+    <ClInclude Include="..\..\source\duke3d\src\testmode.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\source\duke3d\rsrc\eduke32_icon.c" />
@@ -309,6 +310,7 @@
     <ClCompile Include="..\..\source\duke3d\src\sounds.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\splitscreen.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\splitscreen_input.cpp" />
+    <ClCompile Include="..\..\source\duke3d\src\testmode.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\startgtk.game.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>

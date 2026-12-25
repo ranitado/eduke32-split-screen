@@ -30,6 +30,21 @@ extern "C"
 }
 #endif // _WIN32
 
+int engineBackgroundMode(void)
+{
+#if defined _WIN32 && !defined EDUKE32_UWP
+    static int mode = -1;
+    if (mode < 0)
+    {
+        char const *const value = getenv("EDUKE32_BACKGROUND");
+        mode = value && value[0] && Bstrcmp(value, "0") != 0;
+    }
+    return mode;
+#else
+    return 0;
+#endif
+}
+
 int32_t g_numdisplays = 1;
 int32_t g_displayindex;
 

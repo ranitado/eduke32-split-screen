@@ -25,6 +25,7 @@ extern char SDLAudioDriverName[16];
 const char *SDLDrv_ErrorString(int ErrorNumber);
 
 int  SDLDrv_GetError(void);
+int  SDLDrv_BackgroundMuted(void);
 int  SDLDrv_PCM_Init(int *mixrate, int *numchannels, void *initdata);
 void SDLDrv_PCM_Shutdown(void);
 int  SDLDrv_PCM_BeginPlayback(char *BufferStart, int BufferSize, int NumDivisions, void (*CallBackFunc)(void));

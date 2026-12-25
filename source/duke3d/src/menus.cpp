@@ -2231,6 +2231,8 @@ static int32_t Menu_RelaunchWithAddon(int32_t const addonNum, char const * const
                   extraArgs != nullptr && extraArgs[0] != '\0' ? " " : "",
                   extraArgs != nullptr ? extraArgs : "");
 
+    Test_AddRelaunchArgs(commandLine, sizeof(commandLine));
+
     CONFIG_WriteSetup(0);
 
     S_StopMusic();

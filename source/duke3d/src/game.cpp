@@ -306,7 +306,7 @@ const char* AppTechnicalName = APPBASENAME;
 int32_t g_quitDeadline = 0;
 
 int32_t g_cameraDistance = 0, g_cameraClock = 0;
-static int32_t g_quickExit;
+int32_t g_quickExit;
 
 char boardfilename[BMAX_PATH] = {0};
 char currentboardfilename[BMAX_PATH] = {0};
@@ -7132,7 +7132,7 @@ int app_main(int argc, char const* const* argv)
         return 0;
 #endif
 #ifndef DEBUGGINGAIDS
-    if (!G_CheckCmdSwitch(argc, argv, "-noinstancechecking") && !windowsCheckAlreadyRunning())
+    if (!engineBackgroundMode() && !G_CheckCmdSwitch(argc, argv, "-noinstancechecking") && !windowsCheckAlreadyRunning())
     {
         if (!wm_ynbox(APPNAME, "It looks like " APPNAME " is already running.\n\n"
                       "Are you sure you want to start another copy?"))
@@ -7308,7 +7308,7 @@ int app_main(int argc, char const* const* argv)
 #endif
 
 #ifdef STARTUP_SETUP_WINDOW
-    if (g_commandSetup || (!Bgetenv("SteamTenfoot") && (readSetup < 0 || (!g_noSetup && (ud.configversion != BYTEVERSION_EDUKE32 || ud.setup.forcesetup)))))
+    if (!engineBackgroundMode() && (g_commandSetup || (!Bgetenv("SteamTenfoot") && (readSetup < 0 || (!g_noSetup && (ud.configversion != BYTEVERSION_EDUKE32 || ud.setup.forcesetup))))))
     {
         if (quitevent || !startwin_run())
         {
@@ -7466,6 +7466,8 @@ int app_main(int argc, char const* const* argv)
 
     if (g_networkMode != NET_DEDICATED_SERVER)
     {
+        Test_InitInput();
+
         if (CONTROL_Startup(controltype_keyboardandmouse, &BGetTime, TICRATE))
         {
             engineUnInit();
@@ -7581,6 +7583,8 @@ int app_main(int argc, char const* const* argv)
     //dukeCreateFrameRoutine();
 
     VM_OnEvent(EVENT_INITCOMPLETE);
+
+    Test_Ready();
 
 MAIN_LOOP_RESTART:
     totalclock = 0;

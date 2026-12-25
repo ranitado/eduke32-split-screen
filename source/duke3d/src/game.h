@@ -37,6 +37,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "network.h"
 #include "savegame.h"
 #include "splitscreen.h"
+#include "testmode.h"
 
 #define MAXSPLITSCREENCONTROLLERS 4
 #define MAXSPLITSCREENCONTROLLERPROFILES (MAXSPLITSCREENCONTROLLERS - 1)
@@ -398,6 +399,7 @@ static FORCE_INLINE int dukeMaybeDrawFrame(void)
 extern int32_t g_BenchmarkMode;
 extern int32_t g_Debug;
 extern int32_t g_Shareware;
+extern int32_t g_quickExit;
 extern int32_t g_cameraClock;
 extern int32_t g_cameraDistance;
 extern int32_t g_crosshairSum;
@@ -516,6 +518,9 @@ static inline int dukeAllowQuickKick(void)
 
 static inline int32_t gameHandleEvents(void)
 {
+    if (g_testMode)
+        Test_Update();
+
     Net_GetPackets();
     return handleevents();
 }
