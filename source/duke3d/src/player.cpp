@@ -4176,6 +4176,12 @@ bool G_IsLiveLocalGame(void)
     return ud.recstat == 0 && !g_netServer && !g_netClient;
 }
 
+// Is a weapon asked for during a shot kept for its end? Mods that choose the weapon themselves keep the old rules.
+bool P_KeepsWeaponPress(int const playerNum)
+{
+    return G_IsLiveLocalGame() && (!VM_HaveEvent(EVENT_SELECTWEAPON) || DukeMatch_IsBot(playerNum));
+}
+
 void P_CheckWeapon(DukePlayer_t *pPlayer)
 {
     if (pPlayer->reloading || (unsigned)pPlayer->curr_weapon >= MAX_WEAPONS)
@@ -4186,7 +4192,8 @@ void P_CheckWeapon(DukePlayer_t *pPlayer)
     if (pPlayer->wantweaponfire >= 0)
     {
         // The shot goes on to its end first, unless it was the last one.
-        if (G_IsLiveLocalGame() && pPlayer->kickback_pic > 0 && pPlayer->ammo_amount[pPlayer->curr_weapon] > 0)
+        bool const keepsPress = P_KeepsWeaponPress(P_Get(pPlayer->i));
+        if (keepsPress && pPlayer->kickback_pic > 0 && pPlayer->ammo_amount[pPlayer->curr_weapon] > 0)
             return;
 
         weaponNum = pPlayer->wantweaponfire;
@@ -4196,7 +4203,7 @@ void P_CheckWeapon(DukePlayer_t *pPlayer)
             return;
 
         if ((pPlayer->gotweapon & (1<<weaponNum))
-            && (pPlayer->ammo_amount[weaponNum] > 0 || weaponNum == KNEE_WEAPON || weaponNum == HANDREMOTE_WEAPON))
+            && (pPlayer->ammo_amount[weaponNum] > 0 || (keepsPress && (weaponNum == KNEE_WEAPON || weaponNum == HANDREMOTE_WEAPON))))
         {
             if (weaponNum == SHRINKER_WEAPON || weaponNum == FREEZE_WEAPON)
                 pPlayer->subweapon &= ~(1 << (weaponNum == SHRINKER_WEAPON ? GROW_WEAPON : FLAMETHROWER_WEAPON));
@@ -4696,7 +4703,7 @@ static void P_ProcessWeapon(int playerNum)
     }
 
     // A weapon asked for during a shot comes now, before the next one.
-    if (pPlayer->wantweaponfire >= 0 && *weaponFrame == 0 && G_IsLiveLocalGame())
+    if (pPlayer->wantweaponfire >= 0 && *weaponFrame == 0 && P_KeepsWeaponPress(playerNum))
         P_CheckWeapon(pPlayer);
 
     bool const doFire    = (playerBits & BIT(SK_FIRE) && (*weaponFrame) == 0);
@@ -4970,7 +4977,7 @@ static void P_ProcessWeapon(int playerNum)
             (*weaponFrame)++;
 
             // with a weapon change waiting, a burst ends as if fire was let go
-            bool const keepFiring = TEST_SYNC_KEY(playerBits, SK_FIRE) && pPlayer->wantweaponfire < 0;
+            bool const keepFiring = TEST_SYNC_KEY(playerBits, SK_FIRE) && (pPlayer->wantweaponfire < 0 || !P_KeepsWeaponPress(playerNum));
 
             if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_CHECKATRELOAD)
             {

@@ -2891,15 +2891,21 @@ CHECKINV1:
         // Bombs keep their own order, and so do mods that choose the weapon themselves: their event never ran
         // during a shot. More presses go on from the weapon asked for.
         int const  worksLike  = PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike);
-        bool const duringShot = pPlayer->kickback_pic > 0 && G_IsLiveLocalGame() && !VM_HaveEvent(EVENT_SELECTWEAPON)
+        bool const keepsPress = P_KeepsWeaponPress(playerNum);
+        bool const duringShot = pPlayer->kickback_pic > 0 && keepsPress
                                 && worksLike != HANDBOMB_WEAPON && worksLike != HANDREMOTE_WEAPON && worksLike != TRIPBOMB_WEAPON;
-        int const  fromWeapon = pPlayer->wantweaponfire >= 0 ? pPlayer->wantweaponfire : pPlayer->curr_weapon;
+        int const  fromWeapon = keepsPress && pPlayer->wantweaponfire >= 0 ? pPlayer->wantweaponfire : pPlayer->curr_weapon;
         int const  subweapon  = pPlayer->subweapon;
 
         if (pPlayer->reloading == 1 && !duringShot)
             weaponNum = -1;
+        else if ((uint32_t)weaponNum < 12 && pPlayer->kickback_pic == 1 && pPlayer->weapon_pos == 1 && !duringShot)
+        {
+            pPlayer->wantweaponfire = weaponNum;
+            pPlayer->kickback_pic = 0;
+        }
 
-        if ((int32_t)weaponNum != -1 && pPlayer->kickback_pic == 0)
+        if (keepsPress && (int32_t)weaponNum != -1 && pPlayer->kickback_pic == 0)
             pPlayer->wantweaponfire = -1;
 
         if ((int32_t)weaponNum != -1 && pPlayer->last_pissed_time <= (GAMETICSPERSEC * 218) && pPlayer->show_empty_weapon == 0 &&
