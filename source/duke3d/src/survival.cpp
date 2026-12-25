@@ -97,6 +97,9 @@ static int32_t s_maxAlive = 96;  // sv_maxalive
 static int32_t const s_survivalLevels[] = {
     SV_LEVEL(4, 2),  // Duke-Burger
     SV_LEVEL(1, 1),  // Hollywood Holocaust
+    SV_LEVEL(3, 8),  // Hotel Hell
+    SV_LEVEL(1, 2),  // Red Light District
+    SV_LEVEL(3, 5),  // Movie Set
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -769,6 +772,8 @@ static int32_t s_waterRootSect = -1;       // the flow search being made is root
 static int32_t s_lowRootSect = -1;         // ... or in a crawlspace too low for the class (they come to its way in)
 static int32_t s_noClimbs;                 // the search being made leaves out the ledges walkers climb on an ally's back
 static int16_t s_teleSprite[MAXSECTORS];  // that transporter
+static int16_t s_leaf[64];                // the swinging doors: each stands inside the sector it opens into (s_islandOf)
+static int32_t s_leafCount;
 static int16_t s_islandOf[MAXSECTORS];    // a sector standing inside another one only (a rug, a platform): that one (-1: none)
 static int16_t s_platformOf[MAXSECTORS];  // one of a few sectors side by side standing inside another one only: that one (-1: none)
 static uint8_t s_steepPlatform[MAXSECTORS];  // ... with a step up from it to another of them a class doesn't walk up (bit per class)
@@ -1379,18 +1384,15 @@ static inline int32_t Sv_ReachIsLift(int32_t const lotag)
     return 0;
 }
 
-static int32_t Sv_SealedDoor(int32_t sectNum);
-
 // The climb a player needs to go from fromSect through its red wall w: 0 a walk (step 20<<8), 1 a
 // bot's jump (40<<8), 2 a player's jump (about 21406: the jump plus the step, see ARENA_SPEC), 3 a
 // jetpack; -1: no way (the bots' rules, DukeMatch's Nav_EdgePassable). Doors and lifts pass at any
-// height (players work them), but a door Survival keeps shut (Sv_SealSecretDoors) is a wall.
+// height (players work them), but a door Survival keeps shut (arena.cpp) is a wall.
 static int32_t Sv_ReachPlayerStep(int32_t const fromSect, int32_t const w)
 {
     walltype const *const wl = &wall[w];
     int32_t const toSect = wl->nextsector;
-    if ((unsigned)toSect >= (unsigned)numsectors || (wl->cstat & 1) || !Arena_SectorAllowed(toSect) || Sv_SealedDoor(toSect)
-        || Sv_SealedDoor(fromSect))
+    if ((unsigned)toSect >= (unsigned)numsectors || (wl->cstat & 1) || !Arena_SectorAllowed(toSect) || !Arena_SectorAllowed(fromSect))
         return -1;
     int32_t const len = FindDistance2D(wall[wl->point2].x - wl->x, wall[wl->point2].y - wl->y);
     if (len < 96)
@@ -1508,7 +1510,7 @@ static void Sv_BuildPlayable(void)
                     continue;
                 int32_t const doorOrLift = Sv_IsDoorLotag(sector[from].lotag) || Sv_IsDoorLotag(sector[sect].lotag)
                                            || Sv_ReachIsLift(sector[from].lotag) || Sv_ReachIsLift(sector[sect].lotag);
-                if (doorOrLift ? !(wall[back].cstat & 1) && !Sv_SealedDoor(from) && !Sv_SealedDoor(sect) : Sv_EdgePassable(cls, from, back, &pen))
+                if (doorOrLift ? !(wall[back].cstat & 1) && Arena_SectorAllowed(from) && Arena_SectorAllowed(sect) : Sv_EdgePassable(cls, from, back, &pen))
                     join(from);
             }
             for (int32_t s = 0; s < numsectors && cls != SV_CLASS_FLY; ++s)
@@ -1613,7 +1615,11 @@ static void Sv_BuildNavData(void)
                 s_platformOf[group[k]] = (int16_t)parent;
         }
     }
-    SVLOG(1, "%d island sector(s), %d platform(s) of several sectors\n", islands, platforms);
+    s_leafCount = 0;
+    for (int32_t i = 0; i < numsectors && s_leafCount < ARRAY_SSIZE(s_leaf); ++i)
+        if (s_islandOf[i] >= 0 && (sector[i].lotag & 0xff) == ST_23_SWINGING_DOOR)
+            s_leaf[s_leafCount++] = (int16_t)i;
+    SVLOG(1, "%d island sector(s), %d platform(s) of several sectors, %d swinging door(s)\n", islands, platforms, s_leafCount);
     Bmemset(s_pinchCount, 0, sizeof(s_pinchCount));  // (Sv_FindPinches, once the rest is known)
     Bmemset(s_steepPlatform, 0, sizeof(s_steepPlatform));
 
@@ -4999,13 +5005,34 @@ static int32_t Sv_InBlocker(int32_t const sectNum, vec2_t const p, int32_t const
     return 0;
 }
 
+// A swinging door that stands open in this sector, once all of them have swung open.
+static int32_t Sv_InLeaf(int32_t const sectNum, vec2_t const p, int32_t const clearance)
+{
+    for (int32_t k = 0; k < s_leafCount && s_tic > 3 * SV_TICS; ++k)
+        if (s_islandOf[s_leaf[k]] == sectNum)
+            for (int32_t w = sector[s_leaf[k]].wallptr, end = w + sector[s_leaf[k]].wallnum; w < end; ++w)
+                if (Sv_BoxDist(p.x, p.y, w) < clearance)
+                    return 1;
+    return 0;
+}
+
+static int32_t Sv_HasLeaf(int32_t const sectNum)
+{
+    for (int32_t k = 0; k < s_leafCount; ++k)
+        if (s_islandOf[s_leaf[k]] == sectNum)
+            return 1;
+    return 0;
+}
+
 // Blocking things on either side of an opening that leave no way straight through it, a body
 // wide, anywhere along it (the game clips a walker against a thing's box grown by its radius).
+// So does a swinging door standing open right along it (Hollywood Holocaust's cinema, 323 to 319).
 static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int32_t const wallNum)
 {
     walltype const *const w = &wall[wallNum];
     int32_t const toSect = w->nextsector;
-    if ((unsigned)toSect >= (unsigned)numsectors || (s_blockerCount[fromSect] == 0 && s_blockerCount[toSect] == 0))
+    if ((unsigned)toSect >= (unsigned)numsectors
+        || (s_blockerCount[fromSect] == 0 && s_blockerCount[toSect] == 0 && !Sv_HasLeaf(fromSect) && !Sv_HasLeaf(toSect)))
         return 0;
 
     int32_t const dx = wall[w->point2].x - w->x, dy = wall[w->point2].y - w->y;
@@ -5035,7 +5062,8 @@ static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int3
         for (int32_t depth = -2 * radius; depth <= 2 * radius && clear; depth += step)
         {
             vec2_t const q = { p.x + (int32_t)((int64_t)dy * depth * sign / len), p.y - (int32_t)((int64_t)dx * depth * sign / len) };
-            if ((depth <= 0 && Sv_InBlocker(fromSect, q, radius)) || (depth >= 0 && Sv_InBlocker(toSect, q, radius)))
+            if ((depth <= 0 && (Sv_InBlocker(fromSect, q, radius) || Sv_InLeaf(fromSect, q, radius - 16)))
+                || (depth >= 0 && (Sv_InBlocker(toSect, q, radius) || Sv_InLeaf(toSect, q, radius - 16))))
                 clear = 0;
         }
         if (clear)
@@ -6509,7 +6537,7 @@ static void Sv_StartUnstick(SvEnemy_t &e)
 }
 
 // A door an enemy may open itself, as the game's own "operate" does for troopers: not locked,
-// not worked by a switch, and closed (swinging doors: their open bit is clear).
+// not worked by a switch, and closed (swinging and sliding doors: their open bit is clear).
 static int32_t Sv_OperateDoorSector(SvEnemy_t const &e, int32_t const doorSect)
 {
     if ((unsigned)doorSect >= (unsigned)numsectors || s_tic < s_doorNextTic[doorSect])
@@ -6524,7 +6552,14 @@ static int32_t Sv_OperateDoorSector(SvEnemy_t const &e, int32_t const doorSect)
     switch (lotag & 0xff)
     {
         case ST_23_SWINGING_DOOR:
+        case ST_25_SLIDING_DOOR:
             closed = 1;
+            break;
+        case ST_9_SLIDING_ST_DOOR:
+            // Its two halves meet in one point, until it moves.
+            for (int32_t a = sec->wallptr, end = a + sec->wallnum; a < end; ++a)
+                for (int32_t b = a + 1; b < end; ++b)
+                    closed |= wall[a].x == wall[b].x && wall[a].y == wall[b].y;
             break;
         case ST_20_CEILING_DOOR:
         case ST_21_FLOOR_DOOR:
@@ -6897,8 +6932,8 @@ static void Sv_FellShort(SvEnemy_t const &e, int32_t const sectNum, int32_t cons
     pen = (int16_t)min<int32_t>(pen + 3000, 30000);
     ++s_penaltyEpoch;
     s_sectPenaltyTic[sectNum] = s_tic;
-    SVLOG(2, "%s (sprite %d): its %s from sector %d fell short (opening %d now costs %d more)\n", s_kinds[e.kind].name, e.sprite, what,
-          sectNum, wallNum, (int32_t)pen);
+    SVLOG(2, "%s (sprite %d): its %s from sector %d fell short at %d,%d (opening %d now costs %d more)\n", s_kinds[e.kind].name, e.sprite, what,
+          sectNum, sprite[e.sprite].x, sprite[e.sprite].y, wallNum, (int32_t)pen);
 }
 
 // Walkers and jumpers at the foot of a step on their way a little too high to walk up (Sv_HopLink:
@@ -10750,37 +10785,6 @@ static void Sv_OpenSwingingDoors(void)
         SVLOG(1, "%d swinging door sector(s) open for the whole game\n", opened);
 }
 
-// Secret rooms that stay shut in Survival, so no player hides in them (the items inside go with
-// them): the door is locked the game's own way (lotag bit 16384), so neither a player pressing on
-// it nor an enemy opens it. It is still a door to Survival, so no enemy comes in behind it.
-struct SvSealedDoor_t
-{
-    int16_t level, sect, lotag;
-};
-
-static SvSealedDoor_t const s_sealedDoors[] = {
-    { -1, -1, 0 },
-};
-
-static void Sv_SealSecretDoors(void)
-{
-    for (SvSealedDoor_t const &d : s_sealedDoors)
-        if (d.level == s_level && d.sect < numsectors && sector[d.sect].lotag == d.lotag)
-        {
-            sector[d.sect].lotag |= 16384;
-            SVLOG(1, "secret door (sector %d) locked for the whole game\n", d.sect);
-        }
-}
-
-// A door Survival keeps shut (a wall to the players, Sv_ReachPlayerStep).
-static int32_t Sv_SealedDoor(int32_t const sectNum)
-{
-    for (SvSealedDoor_t const &d : s_sealedDoors)
-        if (d.level == s_level && d.sect == sectNum && (sector[sectNum].lotag & 16384))
-            return 1;
-    return 0;
-}
-
 // Pickups Survival adds, so every map has every weapon and every ammo type. Survival keeps the
 // map's own pickups (those for multiplayer only with two or more players) and brings back every one
 // taken when a wave ends; these are more of the same. Each one is put on the floor at (x, y) in its
@@ -10894,7 +10898,6 @@ void Survival_OnLevelEntered(void)
     Sv_LoadEmperorField();
     Sv_FindScriptParts();
 
-    Sv_SealSecretDoors();  // (before the enemies' ways are worked out)
     Sv_AddDukeMatchSpawns();
     Sv_BuildNavData();
     Sv_RefreshBlockers(1);
@@ -12615,6 +12618,24 @@ static int osdcmd_sv_killplayer(osdcmdptr_t parm)
     return OSDCMD_OK;
 }
 
+static int osdcmd_sv_warp(osdcmdptr_t parm)
+{
+    if (!g_survivalMode || parm->numparms < 4)
+        return OSDCMD_SHOWHELP;
+    int32_t const playerNum = Batol(parm->parms[0]) - 1, x = Batol(parm->parms[1]), y = Batol(parm->parms[2]);
+    int32_t const sectNum = Batol(parm->parms[3]);
+    if (!Sv_PlayerAlive(playerNum) || (unsigned)sectNum >= (unsigned)numsectors)
+        return OSDCMD_OK;
+    DukePlayer_t &ps = *g_player[playerNum].ps;
+    ps.pos = ps.opos = { x, y, getflorzofslope(sectNum, x, y) - PHEIGHT };
+    if (parm->numparms > 4)
+        ps.q16ang = ps.oq16ang = fix16_from_int(Batol(parm->parms[4]) & 2047);
+    ps.cursectnum = sectNum;
+    changespritesect(ps.i, sectNum);
+    setsprite(ps.i, &ps.pos);
+    return OSDCMD_OK;
+}
+
 static int osdcmd_sv_open(osdcmdptr_t parm)
 {
     if (!g_survivalMode || parm->numparms != 1)
@@ -13674,6 +13695,7 @@ void Survival_RegisterOsdCommands(void)
     OSD_RegisterFunction("sv_trapinfo", "sv_trapinfo: every player and Survival enemy, with what the trapped rules see (test aid)", osdcmd_sv_trapinfo);
     OSD_RegisterFunction("sv_wave", "sv_wave <1-10>: jumps to that wave (test aid)", osdcmd_sv_wave);
     OSD_RegisterFunction("sv_killplayer", "sv_killplayer <1-4>: kills that player (test aid)", osdcmd_sv_killplayer);
+    OSD_RegisterFunction("sv_warp", "sv_warp <player> <x> <y> <sector> [angle]: puts that player there (test aid)", osdcmd_sv_warp);
     OSD_RegisterFunction("sv_open", "sv_open <1-4>: as if that player pressed Open (test aid)", osdcmd_sv_open);
     OSD_RegisterFunction("sv_camera", "sv_camera <1-4> <prev | next>: as if that player pressed LB / RB, a down player's camera (test aid)", osdcmd_sv_camera);
     OSD_RegisterFunction("sv_camshot", "sv_camshot <1-4> <0-5>: that player's cinematic camera shows only this kind of shot (0 any; 1 by an enemy, 2 low behind, 3 low in front, 4 high, 5 still) (test aid)", osdcmd_sv_camshot);

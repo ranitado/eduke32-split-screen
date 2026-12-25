@@ -20,9 +20,11 @@ See the GNU General Public License for more details.
 #include "arena.h"
 #include "survival.h"
 
-enum { AC_CLOSE, AC_TAG };      // the doorway shut for good (the ceiling down to the floor), another lotag
+// The ceiling down to the floor, a door locked for good, another lotag, another floor height, a
+// closed door standing inside another sector taken away.
+enum { AC_CLOSE, AC_LOCK, AC_TAG, AC_FLOOR, AC_REMOVE };
 
-struct ArenaSector { int16_t sect, expectLotag, op, lotag; };
+struct ArenaSector { int16_t sect, expectLotag, op, value; };
 struct ArenaWall { int16_t wall, expectNext; };   // blocked, both sides
 enum { AS_DELETE, AS_LOTAG };
 struct ArenaSprite { int16_t sprite, expectPic, op, value; };
@@ -30,15 +32,89 @@ struct ArenaSprite { int16_t sprite, expectPic, op, value; };
 struct ArenaPatch
 {
     int16_t level, numSectors, numWalls;              // guard: the board of the Atomic Edition
-    int16_t startSect; int32_t startX, startY, startAng;  // the board's start (-1: its own)
     ArenaSector const *sectors; int32_t sectorCount;
     ArenaWall const *walls; int32_t wallCount;
     ArenaSprite const *sprites; int32_t spriteCount;
-    int16_t const *closedFrom; int32_t closedCount;   // a sector of each part closed
+};
+
+#define ARENA_LEVEL(e, l) (((e)-1) * MAXLEVELS + (l)-1)
+#define ARENA_LIST(a) a, (int32_t)ARRAY_SIZE(a)
+
+// What is shut for good on each map: crawl spaces, secret rooms and ledges a player gets into and
+// enemies don't, and ways down with no way back.
+
+// Hollywood Holocaust
+static ArenaSector const s_hollywoodSectors[] = {
+    { 94, 0, AC_CLOSE, 0 },   // the vent from the projection booth's stairs
+    { 263, 0, AC_CLOSE, 0 },  // its other end, above the restroom
+    { 299, 17, AC_TAG, 0 },   // the lobby's lift up to a secret room: it stays down
+};
+static ArenaSprite const s_hollywoodSprites[] = {
+    { 544, ACTIVATOR__, AS_DELETE, 0 },  // the wall of that secret room
+};
+
+// Red Light District
+static ArenaSector const s_redLightSectors[] = {
+    { 67, 30, AC_REMOVE, 0 },  // book store: the revolving door in its entrance
+    { 54, 20, AC_LOCK, 0 },    // book store: the combination lock's door, to the building across the street
+    { 213, 20, AC_LOCK, 0 },   // club: the door to the sewers
+    { 91, 32767, AC_CLOSE, 0 },    // the vent between the stage and the bar
+    { 193, 0, AC_CLOSE, 0 },   // its other end
+    { 194, 0, AC_CLOSE, 0 },   // the vent between the entrance and the kitchen
+    { 195, 0, AC_CLOSE, 0 },   // its other end
+    { 9, 0, AC_CLOSE, 0 },     // book store: the space on top of the shelves along its walls
+    { 164, 0, AC_CLOSE, 0 }, { 165, 0, AC_CLOSE, 0 }, { 242, 0, AC_CLOSE, 0 }, { 243, 0, AC_CLOSE, 0 },
+};
+static ArenaWall const s_redLightWalls[] = {
+    { 221, 7 }, { 222, 7 }, { 223, 7 }, { 224, 7 },  // book store: the tops of the two shelves in the middle
+    { 982, 8 }, { 983, 8 }, { 984, 8 }, { 985, 8 },
+};
+static ArenaSprite const s_redLightSprites[] = {
+    { 344, ACTIVATORLOCKED__, AS_DELETE, 0 },  // the combination lock
+    { 49, ACTIVATORLOCKED__, AS_DELETE, 0 },   // the sewer door's lock
+};
+
+// Movie Set
+static ArenaSector const s_movieSetSectors[] = {
+    { 89, 0, AC_CLOSE, 0 },  // the secret room beside the moon, a way into the vents
+    { 153, 0, AC_FLOOR, 0 }, // the moon's stage: no deeper than enemies climb out of (it was 12288)
+};
+static ArenaWall const s_movieSetWalls[] = {
+    { 492, 81 },                                         // the top of the steps, a way into the vents
+    { 947, 109 }, { 948, 109 }, { 958, 143 },            // the crater in the yard: no way back up
+    { 1075, 132 }, { 1076, 132 }, { 1077, 132 }, { 1078, 132 }, { 1079, 132 },  // the shelf by the reactor
+};
+static ArenaSprite const s_movieSetSprites[] = {
+    { 184, ACTIVATOR__, AS_DELETE, 0 },   // the way down to the end of the level
+    { 300, TOUCHPLATE__, AS_DELETE, 0 },  // the crater's explosion
+    { 335, TOUCHPLATE__, AS_DELETE, 0 },  // the room behind the first billboard
+};
+
+// Hotel Hell
+static ArenaSector const s_hotelSectors[] = {
+    { 149, 0, AC_CLOSE, 0 },  // the flooded room
+    { 189, 0, AC_CLOSE, 0 },  // the vent between the bathrooms
+    { 190, 0, AC_CLOSE, 0 },  // its other end
+};
+
+// Duke-Burger
+static ArenaSector const s_dukeBurgerSectors[] = {
+    { 46, 0, AC_CLOSE, 0 },   // the vents above the kitchen: from the store room
+    { 158, 0, AC_CLOSE, 0 },  // from the kitchen
+    { 132, 0, AC_CLOSE, 0 },  // and from the restaurant
+    { 320, 20, AC_LOCK, 0 },  // the secret room above the restroom
+};
+static ArenaSprite const s_dukeBurgerSprites[] = {
+    { 339, TOUCHPLATE__, AS_DELETE, 0 },  // the dumpster that takes a player up to the prison's wall
+    { 743, ACTIVATOR__, AS_DELETE, 0 },   // the secret room's switch
 };
 
 static ArenaPatch const s_arenaPatches[] = {
-    { -1, 0, 0, -1, 0, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0 },
+    { ARENA_LEVEL(1, 1), 325, 1975, ARENA_LIST(s_hollywoodSectors), nullptr, 0, ARENA_LIST(s_hollywoodSprites) },
+    { ARENA_LEVEL(1, 2), 278, 1759, ARENA_LIST(s_redLightSectors), ARENA_LIST(s_redLightWalls), ARENA_LIST(s_redLightSprites) },
+    { ARENA_LEVEL(3, 5), 209, 1399, ARENA_LIST(s_movieSetSectors), ARENA_LIST(s_movieSetWalls), ARENA_LIST(s_movieSetSprites) },
+    { ARENA_LEVEL(3, 8), 359, 2454, ARENA_LIST(s_hotelSectors), nullptr, 0, nullptr, 0 },
+    { ARENA_LEVEL(4, 2), 385, 2468, ARENA_LIST(s_dukeBurgerSectors), nullptr, 0, ARENA_LIST(s_dukeBurgerSprites) },
 };
 
 static uint8_t s_closed[MAXSECTORS];
@@ -57,28 +133,35 @@ void Arena_Reset(void)
     Bmemset(s_closed, 0, sizeof(s_closed));
 }
 
-// Everything the closed doorways and blocked walls cut off, from a sector in there.
-static int32_t Arena_CloseFrom(int32_t const first)
+static int32_t Arena_IsDoor(int32_t const lotag)
 {
-    static int16_t queue[MAXSECTORS];
-    int32_t count = 0;
-    if ((unsigned)first >= (unsigned)numsectors || s_closed[first])
-        return 0;
-    s_closed[first] = 1;
-    queue[count++] = first;
-    for (int32_t k = 0; k < count; ++k)
+    return isanearoperator(lotag) && ((lotag & 0xff) < ST_15_WARP_ELEVATOR || (lotag & 0xff) > ST_19_ELEVATOR_UP);
+}
+
+// The same on every map. No jetpacks: no enemy but a trooper follows a player who hovers. No
+// diving: enemies don't follow there either. Doors that open with a key card or as somebody walks
+// by are doors like any other, for players and enemies.
+static void Arena_CommonChanges(void)
+{
+    for (int32_t i = 0; i < MAXSPRITES; ++i)
     {
-        sectortype const &sec = sector[queue[k]];
-        for (int32_t w = sec.wallptr; w < sec.wallptr + sec.wallnum; ++w)
+        if (sprite[i].statnum == MAXSTATUS)
+            continue;
+        int32_t const lotag = sector[sprite[i].sectnum].lotag;
+        if (sprite[i].picnum == ACCESSCARD || sprite[i].picnum == JETPACK || (sprite[i].picnum == MASTERSWITCH && Arena_IsDoor(lotag))
+            || (sprite[i].picnum == SECTOREFFECTOR && sprite[i].lotag == SE_7_TELEPORT
+                && (lotag == ST_1_ABOVE_WATER || lotag == ST_2_UNDERWATER)))
         {
-            int32_t const next = wall[w].nextsector;
-            if (next < 0 || s_closed[next] || (wall[w].cstat & 1) || s_closed[queue[k]] == 2)
-                continue;
-            s_closed[next] = 1;
-            queue[count++] = next;
+            deletesprite(i);
+            continue;
         }
+        if (sprite[i].picnum != ACCESSSWITCH && sprite[i].picnum != ACCESSSWITCH2)
+            continue;
+        for (int32_t j = 0; j < MAXSPRITES; ++j)
+            if (sprite[j].statnum < MAXSTATUS && sprite[j].picnum == ACTIVATORLOCKED && sprite[j].lotag == sprite[i].lotag)
+                deletesprite(j);
+        deletesprite(i);
     }
-    return count;
 }
 
 void Arena_ApplyBoardPatch(void)
@@ -87,10 +170,7 @@ void Arena_ApplyBoardPatch(void)
     if (!g_survivalMode)
         return;
 
-    // No jetpacks: no enemy but a trooper follows a player who hovers.
-    for (int32_t i = 0; i < MAXSPRITES; ++i)
-        if (sprite[i].statnum < MAXSTATUS && sprite[i].picnum == JETPACK)
-            deletesprite(i);
+    Arena_CommonChanges();
 
     int32_t const level = ud.volume_number * MAXLEVELS + ud.level_number;
     for (ArenaPatch const &p : s_arenaPatches)
@@ -104,7 +184,7 @@ void Arena_ApplyBoardPatch(void)
             return;
         }
 
-        int32_t done = 0, skipped = 0, closed = 0;
+        int32_t done = 0, skipped = 0;
         for (int32_t k = 0; k < p.sectorCount; ++k)
         {
             ArenaSector const &e = p.sectors[k];
@@ -115,12 +195,37 @@ void Arena_ApplyBoardPatch(void)
                 ++skipped;
                 continue;
             }
-            sec.lotag = e.lotag;
-            if (e.op == AC_CLOSE)
+            if (e.op == AC_TAG)
+                sec.lotag = e.value;
+            else if (e.op == AC_FLOOR)
             {
-                sec.ceilingz = sec.floorz;
-                sec.ceilingstat &= ~2;  // flat, so it meets the (flat) floor everywhere
-                s_closed[e.sect] = 2;
+                int32_t const change = e.value - sec.floorz;
+                sec.floorz = e.value;
+                for (int32_t SPRITES_OF_SECT(e.sect, j))
+                    sprite[j].z += change;
+            }
+            else if (e.op == AC_REMOVE)
+            {
+                sectortype const &outer = sector[wall[sec.wallptr].nextsector];
+                sec.lotag = 0;
+                sec.floorz = outer.floorz, sec.floorpicnum = outer.floorpicnum, sec.floorshade = outer.floorshade;
+                sec.floorstat = outer.floorstat, sec.floorxpanning = outer.floorxpanning, sec.floorypanning = outer.floorypanning;
+                sec.ceilingz = outer.ceilingz, sec.ceilingpicnum = outer.ceilingpicnum, sec.ceilingshade = outer.ceilingshade;
+                sec.ceilingstat = outer.ceilingstat, sec.ceilingxpanning = outer.ceilingxpanning, sec.ceilingypanning = outer.ceilingypanning;
+                int32_t next;
+                for (int32_t SPRITES_OF_SECT_SAFE(e.sect, j, next))
+                    deletesprite(j);
+            }
+            else
+            {
+                s_closed[e.sect] = 1;
+                if (e.op == AC_LOCK)
+                    sec.lotag |= 16384;
+                else
+                {
+                    sec.ceilingz = sec.floorz;
+                    sec.ceilingstat &= ~2;  // flat, so it meets the (flat) floor everywhere
+                }
             }
             ++done;
         }
@@ -154,21 +259,8 @@ void Arena_ApplyBoardPatch(void)
                 s.lotag = e.value;
             ++done;
         }
-        for (int32_t k = 0; k < p.closedCount; ++k)
-            closed += Arena_CloseFrom(p.closedFrom[k]);
-
-        if (p.startSect >= 0)
-        {
-            DukePlayer_t &ps = *g_player[0].ps;
-            ps.pos.x = p.startX;
-            ps.pos.y = p.startY;
-            ps.pos.z = getflorzofslope(p.startSect, p.startX, p.startY) - PHEIGHT;
-            ps.q16ang = fix16_from_int(p.startAng);
-            ps.cursectnum = p.startSect;
-        }
-
         s_arenaActive = 1;
-        OSD_Printf("SV: map changes: %d done, %d skipped, %d sectors out of play\n", done, skipped, closed);
+        OSD_Printf("SV: map changes: %d done, %d skipped\n", done, skipped);
         return;
     }
 }
