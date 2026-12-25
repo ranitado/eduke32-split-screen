@@ -2903,6 +2903,7 @@ static int32_t Sv_SidesSeenByPlayers(int32_t const x, int32_t const y, int32_t c
     SvClassInfo_t const &ci = s_classInfo[cls];
     int32_t const midZ = max(floorZ - ci.halfH, ceilZ);
     int32_t const heights[3] = { midZ, max(floorZ - (4 << 8), ceilZ), max(floorZ - 2 * ci.halfH + 1024, ceilZ) };
+    int32_t const halfway[2] = { midZ, max(floorZ - ci.halfH * 4 / 3, ceilZ) };  // (a flyer is wide higher up too)
     for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
     {
         if (!Sv_PlayerAlive(p))
@@ -2918,8 +2919,8 @@ static int32_t Sv_SidesSeenByPlayers(int32_t const x, int32_t const y, int32_t c
             updatesector(sx, sy, &sideSect);
             if (sideSect < 0 || (sideSect != sectNum && !cansee(x, y, midZ, sectNum, sx, sy, midZ, sideSect)))
                 continue;  // (inside a wall, or in the room behind it)
-            for (int32_t k = 0; k < ((side & 2) ? 1 : cls == SV_CLASS_BIG ? 3 : 2); ++k)
-                if (cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, heights[k], sideSect))
+            for (int32_t k = 0; k < ((side & 2) ? (cls == SV_CLASS_FLY ? 2 : 1) : cls == SV_CLASS_BIG ? 3 : 2); ++k)
+                if (cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, (side & 2) ? halfway[k] : heights[k], sideSect))
                     return 1;
         }
     }
