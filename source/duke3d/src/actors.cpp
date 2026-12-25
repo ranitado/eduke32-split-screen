@@ -1808,7 +1808,8 @@ static int A_GetListenerDist(void const *pSprite, int32_t (*distFunc)(void const
     if (G_HaveSplitScreen())
     {
         for (int TRAVERSE_CONNECT(playerNum))
-            listenerDist = min<int>(listenerDist, distFunc(&sprite[g_player[playerNum].ps->i], pSprite));
+            if (!DukeMatch_IsBot(playerNum))
+                listenerDist = min<int>(listenerDist, distFunc(&sprite[g_player[playerNum].ps->i], pSprite));
     }
 
     return listenerDist;
@@ -1915,7 +1916,8 @@ ACTOR_STATIC void G_MoveFX(void)
                     else
                     {
                         for (int TRAVERSE_CONNECT(playerNum))
-                            if ((playerNum == myconnectindex || G_HaveSplitScreen()) && g_player[playerNum].ps->cursectnum == pSprite->sectnum)
+                            if ((playerNum == myconnectindex || (G_HaveSplitScreen() && !DukeMatch_IsBot(playerNum)))
+                                && g_player[playerNum].ps->cursectnum == pSprite->sectnum)
                             {
                                 S_PlaySound(pSprite->lotag + (unsigned)g_globalRandom % (pSprite->hitag+1));
                                 T5(spriteNum) = GAMETICSPERSEC*40 + g_globalRandom%(GAMETICSPERSEC*40);
