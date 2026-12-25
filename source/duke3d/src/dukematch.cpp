@@ -235,7 +235,8 @@ enum
 };
 
 #define NAV_STEP_HEIGHT  (20 << 8)
-#define NAV_JUMP_HEIGHT  (56 << 8)
+#define NAV_JUMP_HEIGHT  (70 << 8)  // the jump and the step at its top
+#define NAV_WATER_JUMP   (36 << 8)  // out of the water
 #define NAV_STAND_HEIGHT (40 << 8)
 #define NAV_CROUCH_HEIGHT (26 << 8)
 #define NAV_UNREACHABLE  0x3fffffff
@@ -245,6 +246,24 @@ static int16_t s_navTeleSprite[MAXSECTORS];  // the transporter sprite
 static int16_t s_navTeleOut[MAXSECTORS];     // and the one it leads to
 static uint8_t s_navTeleAction[MAXSECTORS];
 static uint8_t s_navHazard[MAXSECTORS];
+static int32_t s_navNoTele = -1;             // came out here and there is no way to step out and in again
+static uint8_t s_navNoHands[MAXSECTORS];     // a door or lift that players can't use by hand, only a switch
+static uint8_t s_navTouchplate[MAXWALLS];    // into such a door from the side where a touchplate opens it
+static int16_t s_navBarrier[MAXWALLS];       // what stands across an opening: a swinging door's sector, or MAXSECTORS + a sprite
+static uint8_t s_navSwitched[MAXSECTORS];    // taken as opened with its switch
+static uint8_t s_navTight[MAXWALLS];         // openings without room for a player at the start of the level
+
+// Switches that open or unlock doors with one press.
+#define NAV_MAX_SWITCHES 64
+static struct
+{
+    int16_t spriteNum, sectNum;
+    int16_t doors[8];
+    int32_t doorCount;
+    int32_t pressedUntil;
+    vec2_t  pos;  // where to stand
+} s_navSwitch[NAV_MAX_SWITCHES];
+static int32_t s_navSwitchCount;
 
 static int32_t s_navWallPenalty[MAXWALLS];  // learned: openings bots got stuck at
 
@@ -375,6 +394,105 @@ static int32_t Nav_WarpLiftSprite(int32_t const sectNum)
 
 static int32_t Nav_EdgePassable(int32_t fromSect, int32_t wallNum, uint8_t *pAction, int32_t *pPenalty);
 
+// A star trek door's leaves meet at the middle of its sector (see G_OperateSectors).
+static int32_t Nav_StDoorClosed(int32_t const sectNum)
+{
+    int32_t const startWall = sector[sectNum].wallptr, count = sector[sectNum].wallnum;
+    int64_t x = 0, y = 0;
+    for (int32_t w = startWall; w < startWall + count; ++w)
+        x += wall[w].x, y += wall[w].y;
+    for (int32_t w = startWall; w < startWall + count; ++w)
+        if (wall[w].nextsector < 0 && FindDistance2D(wall[w].x - (int32_t)(x / count), wall[w].y - (int32_t)(y / count)) < 160)
+            return 1;
+    return 0;
+}
+
+static int32_t DukeBot_SpriteIsObstacle(int32_t spriteNum);
+static void Nav_Search(int32_t startSect, vec2_t startPos, int32_t const *blockedWalls, int32_t blockedCount);
+static int32_t Nav_Reached(int32_t sectNum);
+
+// P_CheckSectors doesn't operate a sector with one of these sprites in it. A touchplate opens it for
+// whoever comes over it to the door, any other switch has to be pressed.
+static void Nav_FindSwitchDoor(int32_t const sectNum)
+{
+    s_navNoHands[sectNum] = 0;
+    if (!Nav_IsDoorLotag(sector[sectNum].lotag) && !Nav_IsLiftLotag(sector[sectNum].lotag))
+        return;
+
+    int32_t lotag = 0;
+    for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
+        if (sprite[i].picnum == ACTIVATOR || sprite[i].picnum == MASTERSWITCH)
+        {
+            s_navNoHands[sectNum] = 1;
+            lotag = sprite[i].lotag;
+        }
+
+    for (int32_t j = 0; j < MAXSPRITES && s_navNoHands[sectNum]; ++j)
+    {
+        spritetype const *const s = &sprite[j];
+        if (s->statnum == MAXSTATUS || s->picnum != TOUCHPLATE || s->lotag != lotag || s->hitag != 0)
+            continue;
+        for (int32_t w = sector[sectNum].wallptr; w < sector[sectNum].wallptr + sector[sectNum].wallnum; ++w)
+        {
+            int64_t const dx = wall[wall[w].point2].x - wall[w].x, dy = wall[wall[w].point2].y - wall[w].y;
+            if (wall[w].nextwall >= 0 && (s->x - wall[w].x) * dy - (s->y - wall[w].y) * dx > 0
+                && FindDistance2D(s->x - wall[w].x, s->y - wall[w].y) < 4096)
+                s_navTouchplate[wall[w].nextwall] = 1;
+        }
+    }
+}
+
+// Does the segment p-q cross a-b?
+static int32_t Nav_SegmentsCross(vec2_t const p, vec2_t const q, vec2_t const a, vec2_t const b)
+{
+    auto const side = [](vec2_t const &o, vec2_t const &d, vec2_t const &r) {
+        return (int64_t)(d.x - o.x) * (r.y - o.y) - (int64_t)(d.y - o.y) * (r.x - o.x) > 0;
+    };
+    return side(p, q, a) != side(p, q, b) && side(a, b, p) != side(a, b, q);
+}
+
+// The leaves of a swinging door turn inside a room, and so do fences: they are not in the opening itself but
+// close to it. Finds what covers all of an opening.
+static int32_t Nav_FindBarrier(int32_t const sectNum, int32_t const wallNum)
+{
+    walltype const *const w = &wall[wallNum];
+    int32_t const dx = wall[w->point2].x - w->x, dy = wall[w->point2].y - w->y;
+    int32_t const len = max(1, FindDistance2D(dx, dy));
+    int32_t const sects[2] = { sectNum, w->nextsector };
+    int32_t barrier = -1;
+
+    for (int32_t k = 1; k < 8; ++k)
+    {
+        vec2_t const at = { w->x + dx * k / 8, w->y + dy * k / 8 };
+        vec2_t const p = { at.x - dy * 200 / len, at.y + dx * 200 / len };
+        vec2_t const q = { at.x + dy * 200 / len, at.y - dx * 200 / len };
+        int32_t found = -1;
+
+        for (int32_t const s : sects)
+        {
+            for (int32_t i = sector[s].wallptr; found < 0 && i < sector[s].wallptr + sector[s].wallnum; ++i)
+                if (wall[i].nextsector >= 0 && (sector[wall[i].nextsector].lotag & 0x80ff) == ST_23_SWINGING_DOOR
+                    && Nav_SegmentsCross(p, q, { wall[i].x, wall[i].y }, { wall[wall[i].point2].x, wall[wall[i].point2].y }))
+                    found = wall[i].nextsector;
+
+            for (int32_t i = headspritesect[s]; found < 0 && i >= 0; i = nextspritesect[i])
+            {
+                if ((sprite[i].cstat & 48) != 16 || !DukeBot_SpriteIsObstacle(i))
+                    continue;
+                int32_t const half = tilesiz[sprite[i].picnum].x * sprite[i].xrepeat / 8;
+                int32_t const ux = mulscale14(sintable[sprite[i].ang & 2047], half), uy = mulscale14(sintable[(sprite[i].ang + 1536) & 2047], half);
+                if (Nav_SegmentsCross(p, q, { sprite[i].x - ux, sprite[i].y - uy }, { sprite[i].x + ux, sprite[i].y + uy }))
+                    found = MAXSECTORS + i;
+            }
+        }
+
+        if (found < 0)
+            return -1;
+        barrier = found;
+    }
+    return barrier;
+}
+
 // Is there room for a player at some point of this opening? A wall close behind it on either side closes
 // it as well as one across it.
 static int32_t Nav_OpeningFits(int32_t const sectNum, int32_t const wallNum)
@@ -382,7 +500,7 @@ static int32_t Nav_OpeningFits(int32_t const sectNum, int32_t const wallNum)
     walltype const *const w = &wall[wallNum];
     int32_t const dx = wall[w->point2].x - w->x, dy = wall[w->point2].y - w->y;
     int32_t const len = FindDistance2D(dx, dy);
-    int32_t const samples = clamp(len / 64, 3, 24);
+    int32_t const samples = clamp(len / 16, 4, 48) & ~1;
     int32_t const sects[2] = { sectNum, w->nextsector };
 
     for (int32_t k = 1; k < samples; ++k)
@@ -392,14 +510,123 @@ static int32_t Nav_OpeningFits(int32_t const sectNum, int32_t const wallNum)
 
         for (int32_t const s : sects)
             for (int32_t i = sector[s].wallptr; fits && i < sector[s].wallptr + sector[s].wallnum; ++i)
-                if ((wall[i].nextsector < 0 || (wall[i].cstat & 1)) && clipinsidebox(p, i, 160))
+            {
+                uint8_t action;
+                int32_t penalty;
+                int32_t const leaf = wall[i].nextsector >= 0 && (sector[wall[i].nextsector].lotag & 0xff) == ST_23_SWINGING_DOOR;
+                if (i != wallNum && i != w->nextwall && !leaf && clipinsidebox(p, i, 160)
+                    && (!Nav_EdgePassable(s, i, &action, &penalty) || ((action & NAV_ACT_JUMP) && penalty >= 1024)))
                     fits = 0;
+            }
 
         if (fits)
             return 1;
     }
 
     return 0;
+}
+
+static int32_t Nav_HasRoom(vec2_t p, int32_t sectNum);
+
+static void Nav_FindSwitches(void)
+{
+    // The combination locks (dip, tech and alien switches) only count when there is a single one.
+    int32_t const switchPics[] = { ACCESSSWITCH, ACCESSSWITCH2, SLOTDOOR, LIGHTSWITCH, LIGHTSWITCH2, SPACEDOORSWITCH, SPACELIGHTSWITCH, FRANKENSTINESWITCH,
+                                   DIPSWITCH2, DIPSWITCH3, HANDSWITCH, PULLSWITCH, POWERSWITCH1, POWERSWITCH2, LOCKSWITCH1, DIPSWITCH, TECHSWITCH, ALIENSWITCH };
+    int32_t const firstDip = ARRAY_SSIZE(switchPics) - 3;
+
+    s_navSwitchCount = 0;
+    for (int32_t i = headspritestat[STAT_DEFAULT]; i >= 0 && s_navSwitchCount < NAV_MAX_SWITCHES; i = nextspritestat[i])
+    {
+        spritetype const *const s = &sprite[i];
+        int32_t kind = 0;
+        while (kind < ARRAY_SSIZE(switchPics) && s->picnum != switchPics[kind] && (kind < 2 || s->picnum != switchPics[kind] + 1))
+            ++kind;
+        if (kind == ARRAY_SSIZE(switchPics) || s->lotag == 0 || (uint16_t)s->lotag == UINT16_MAX)
+            continue;
+
+        int32_t dips = 0;
+        for (int32_t j = kind >= firstDip ? headspritestat[STAT_DEFAULT] : -1; j >= 0; j = nextspritestat[j])
+            dips += sprite[j].lotag == s->lotag && (sprite[j].picnum == s->picnum || klabs(sprite[j].picnum - switchPics[kind]) <= 1);
+        if (dips > 1)
+            continue;
+
+        auto &sw = s_navSwitch[s_navSwitchCount];
+        sw.spriteNum = i;
+        sw.sectNum = s->sectnum;
+        sw.doorCount = 0;
+        sw.pressedUntil = 0;
+        for (int32_t j = 0; j < MAXSPRITES && sw.doorCount < ARRAY_SSIZE(sw.doors); ++j)
+            if (sprite[j].statnum != MAXSTATUS && (sprite[j].picnum == ACTIVATOR || sprite[j].picnum == ACTIVATORLOCKED) && sprite[j].lotag == s->lotag)
+                sw.doors[sw.doorCount++] = sprite[j].sectnum;
+
+        static int32_t const distances[] = { 300, 200, 450 };
+        for (int32_t const dist : distances)
+        {
+            sw.pos = { s->x + mulscale14(sintable[(s->ang + 512) & 2047], dist), s->y + mulscale14(sintable[s->ang & 2047], dist) };
+            if (sw.doorCount > 0 && Nav_HasRoom(sw.pos, sw.sectNum))
+            {
+                ++s_navSwitchCount;
+                break;
+            }
+        }
+    }
+}
+
+// Is this a door that has to be opened or unlocked with its switch now?
+static int32_t Nav_NeedsSwitch(int32_t const sectNum)
+{
+    int32_t const lotag = sector[sectNum].lotag;
+    if (lotag & 0x4000)
+        return 1;
+    if ((lotag & 0xff) == ST_23_SWINGING_DOOR || (lotag & 0xff) == ST_25_SLIDING_DOOR)
+        return s_navNoHands[sectNum] && (lotag & 0x8000) == 0;
+    return (s_navNoHands[sectNum] || lotag == 0) && sector[sectNum].floorz - sector[sectNum].ceilingz < NAV_CROUCH_HEIGHT;
+}
+
+// Does one of the switch's doors lead from the part of the map that the last search reached to another?
+static int32_t Nav_SwitchIsUseful(int32_t const index)
+{
+    for (int32_t i = 0; i < s_navSwitch[index].doorCount; ++i)
+    {
+        int32_t const door = s_navSwitch[index].doors[i];
+        if (!Nav_NeedsSwitch(door))
+            continue;
+
+        int32_t const swinging = (sector[door].lotag & 0xff) == ST_23_SWINGING_DOOR;
+        int32_t const room = swinging ? wall[sector[door].wallptr].nextsector : door;
+        int32_t sides = 0;
+        for (int32_t w = room >= 0 ? sector[room].wallptr : 0; room >= 0 && w < sector[room].wallptr + sector[room].wallnum; ++w)
+        {
+            if (wall[w].nextsector < 0 || (swinging && s_navBarrier[w] != door))
+                continue;
+            sides |= Nav_Reached(wall[w].nextsector) ? 1 : 2;
+            if (swinging)
+                sides |= Nav_Reached(room) ? 1 : 2;
+        }
+        if (sides == 3)
+            return 1;
+    }
+    return 0;
+}
+
+// What can be reached when the bots press the switches they come by.
+static void Nav_SearchWithSwitches(int32_t const startSect, vec2_t const startPos)
+{
+    int32_t found;
+    do
+    {
+        found = 0;
+        Nav_Search(startSect, startPos, nullptr, 0);
+        for (int32_t i = 0; i < s_navSwitchCount; ++i)
+            for (int32_t j = 0; j < s_navSwitch[i].doorCount && Nav_Reached(s_navSwitch[i].sectNum); ++j)
+            {
+                int32_t const door = s_navSwitch[i].doors[j];
+                if (!s_navSwitched[door] && Nav_NeedsSwitch(door))
+                    s_navSwitched[door] = found = 1;
+            }
+    } while (found);
+    Bmemset(s_navSwitched, 0, sizeof(s_navSwitched));
 }
 
 static void Nav_BuildLevelData(void)
@@ -416,11 +643,21 @@ static void Nav_BuildLevelData(void)
     }
     s_navStamp = 0;
     Bmemset(s_navWallPenalty, 0, sizeof(s_navWallPenalty));
+    Bmemset(s_navTouchplate, 0, sizeof(s_navTouchplate));
+    Bmemset(s_navTight, 0, sizeof(s_navTight));
 
     for (int32_t i = 0; i < numsectors; ++i)
+    {
         s_navHazard[i] = Nav_SectorIsHazard(i);
+        Nav_FindSwitchDoor(i);
+    }
+    for (int32_t i = 0; i < numsectors; ++i)
+        for (int32_t w = sector[i].wallptr; w < sector[i].wallptr + sector[i].wallnum; ++w)
+            s_navBarrier[w] = wall[w].nextsector >= 0 ? Nav_FindBarrier(i, w) : -1;
 
-    // Such an opening is the last choice: walls can move.
+    Bmemset(s_navSwitched, 0, sizeof(s_navSwitched));
+    Nav_FindSwitches();
+
     int32_t tightCount = 0;
     for (int32_t i = 0; i < numsectors; ++i)
         for (int32_t w = sector[i].wallptr; w < sector[i].wallptr + sector[i].wallnum; ++w)
@@ -430,7 +667,7 @@ static void Nav_BuildLevelData(void)
             if (Nav_EdgePassable(i, w, &action, &penalty) && !Nav_IsDoorLotag(sector[i].lotag)
                 && !Nav_IsDoorLotag(sector[wall[w].nextsector].lotag) && !Nav_OpeningFits(i, w))
             {
-                s_navWallPenalty[w] = 12000;
+                s_navTight[w] = 1;
                 ++tightCount;
             }
         }
@@ -460,7 +697,11 @@ static void Nav_BuildLevelData(void)
             // Not on the floor: it takes players whose eyes are near its height. Usable only if
             // standing on the floor is enough (the others are for falling through).
             int32_t const eyeZ = getflorzofslope(sectNum, sprite[spriteNum].x, sprite[spriteNum].y) - PHEIGHT;
-            if (klabs(sprite[spriteNum].z - eyeZ) >= 6144 - 512)
+            int32_t usable = klabs(sprite[spriteNum].z - eyeZ) < 6144 - 512;
+            for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
+                if ((sprite[i].cstat & 49) == 33)  // a lid over it
+                    usable = 0;
+            if (!usable)
                 continue;
         }
 
@@ -497,8 +738,8 @@ static void Nav_BuildLevelData(void)
         ++liftCount;
     }
 
-    DMLOG(1, "navigation: %d sectors, %d walls, %d tight openings, %d transporters, %d warp elevator floors, %d spawn points\n",
-          numsectors, numwalls, tightCount, teleCount, liftCount, g_playerSpawnCnt);
+    DMLOG(1, "navigation: %d sectors, %d walls, %d tight openings, %d transporters, %d warp elevator floors, %d switches, %d spawn points\n",
+          numsectors, numwalls, tightCount, teleCount, liftCount, s_navSwitchCount, g_playerSpawnCnt);
 }
 
 static inline vec2_t Nav_WallMid(int32_t const wallNum)
@@ -506,6 +747,15 @@ static inline vec2_t Nav_WallMid(int32_t const wallNum)
     walltype const *const w = &wall[wallNum];
     vec2_t const mid = { (w->x + wall[w->point2].x) >> 1, (w->y + wall[w->point2].y) >> 1 };
     return mid;
+}
+
+// How much higher the next sector's floor is, at 0..1024 along the opening.
+static int32_t Nav_StepUp(int32_t const fromSect, int32_t const wallNum, int32_t const at)
+{
+    walltype const *const w = &wall[wallNum];
+    int32_t const x = w->x + (int32_t)((int64_t)(wall[w->point2].x - w->x) * at >> 10);
+    int32_t const y = w->y + (int32_t)((int64_t)(wall[w->point2].y - w->y) * at >> 10);
+    return getflorzofslope(fromSect, x, y) - getflorzofslope(w->nextsector, x, y);
 }
 
 // Can a player go from sector fromSect through red wall wallNum? Fills the action needed.
@@ -541,37 +791,61 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
             return 0;
     }
 
-    vec2_t const mid = Nav_WallMid(wallNum);
-    int32_t const fromFloor = getflorzofslope(fromSect, mid.x, mid.y);
-    int32_t const fromCeil  = getceilzofslope(fromSect, mid.x, mid.y);
-    int32_t const toFloor   = getflorzofslope(toSect, mid.x, mid.y);
-    int32_t const toCeil    = getceilzofslope(toSect, mid.x, mid.y);
-
     int32_t const toLotag = sector[toSect].lotag;
     int32_t const fromLotag = sector[fromSect].lotag;
 
+    vec2_t const mid = Nav_WallMid(wallNum);
+    int32_t const toFloor   = getflorzofslope(toSect, mid.x, mid.y);
+    int32_t const toCeil    = getceilzofslope(toSect, mid.x, mid.y);
+    int32_t fromFloor = getflorzofslope(fromSect, mid.x, mid.y);
+    int32_t fromCeil  = getceilzofslope(fromSect, mid.x, mid.y);
+
+    // Out of a door that is closed now: it is open by the time the bot stands in it.
+    if (fromFloor - fromCeil < NAV_STAND_HEIGHT && Nav_IsDoorLotag(fromLotag))
+    {
+        if ((fromLotag & 0xff) != ST_21_FLOOR_DOOR)
+            fromCeil = min(fromCeil, toCeil);
+        if ((fromLotag & 0xff) == ST_21_FLOOR_DOOR || (fromLotag & 0xff) == ST_22_SPLITTING_DOOR)
+            fromFloor = max(fromFloor, toFloor);
+    }
+
     if ((toLotag & 0xff) == ST_23_SWINGING_DOOR)  // the leaf itself; it turns inside the room
         return 0;
+
+    int32_t const noHands = s_navNoHands[toSect] && !s_navTouchplate[wallNum] && !s_navSwitched[toSect];
+    int32_t const locked = (toLotag & 0x4000) && !s_navSwitched[toSect];
+    int32_t const barrier = s_navBarrier[wallNum];
+    if (barrier >= MAXSECTORS && DukeBot_SpriteIsObstacle(barrier - MAXSECTORS))
+        return 0;
+    if ((unsigned)barrier < MAXSECTORS && (sector[barrier].lotag & 0x8000) == 0)
+    {
+        if (((sector[barrier].lotag & 0x4000) || s_navNoHands[barrier]) && !s_navSwitched[barrier])
+            return 0;
+        *pPenalty += 512;
+    }
 
     // Water: underwater sectors are only entered through transporters.
     if ((toLotag == ST_2_UNDERWATER) != (fromLotag == ST_2_UNDERWATER))
         return 0;
 
-    // These doors move sideways: 0x8000 is set while open.
-    if ((toLotag & 0xff) == ST_25_SLIDING_DOOR && (toLotag & 0x8000) == 0)
+    // These doors move sideways: 0x8000 is set while a sliding door is open.
+    if (((toLotag & 0xff) == ST_25_SLIDING_DOOR && (toLotag & 0x8000) == 0) || ((toLotag & 0xff) == ST_9_SLIDING_ST_DOOR && Nav_StDoorClosed(toSect)))
     {
-        if (toLotag & 0x4000)  // locked
+        if (locked || noHands)
             return 0;
         *pAction |= NAV_ACT_OPEN, *pPenalty += 512;
     }
 
     int32_t const gap = min(fromFloor, toFloor) - max(fromCeil, toCeil);
+    int32_t const byLift = (Nav_IsLiftLotag(toLotag) && !noHands) || (Nav_IsLiftLotag(fromLotag) && !s_navNoHands[fromSect]);
 
     if (gap < NAV_CROUCH_HEIGHT)
     {
-        if (Nav_IsDoorLotag(toLotag) && (toLotag & 0x4000) == 0)
+        if (Nav_IsDoorLotag(toLotag) && !locked && !noHands)
             *pAction |= NAV_ACT_OPEN, *pPenalty += 512;
-        else if (Nav_IsLiftLotag(toLotag) || Nav_IsLiftLotag(fromLotag))
+        else if (s_navSwitched[toSect] || s_navSwitched[fromSect])
+            *pPenalty += 512;
+        else if (byLift)
             *pAction |= NAV_ACT_LIFT, *pPenalty += 2048;
         else
             return 0;
@@ -579,12 +853,15 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
     else if (gap < NAV_STAND_HEIGHT)
         *pAction |= NAV_ACT_CROUCH, *pPenalty += 256;
 
-    int32_t const stepUp = fromFloor - toFloor;
+    // A slope can be lower at one end of the opening.
+    int32_t stepUp = fromFloor - toFloor;
+    if (stepUp > NAV_STEP_HEIGHT && ((sector[fromSect].floorstat | sector[toSect].floorstat) & 2))
+        stepUp = min(stepUp, min(Nav_StepUp(fromSect, wallNum, 160), Nav_StepUp(fromSect, wallNum, 864)));
     if (stepUp > NAV_STEP_HEIGHT && (*pAction & (NAV_ACT_OPEN|NAV_ACT_LIFT)) == 0)
     {
-        if (stepUp <= NAV_JUMP_HEIGHT)
-            *pAction |= NAV_ACT_JUMP, *pPenalty += 384;
-        else if (Nav_IsLiftLotag(toLotag) || Nav_IsLiftLotag(fromLotag))
+        if (stepUp <= (fromLotag == ST_1_ABOVE_WATER ? NAV_WATER_JUMP : NAV_JUMP_HEIGHT))
+            *pAction |= NAV_ACT_JUMP, *pPenalty += stepUp > (56 << 8) ? 1024 : 384;  // hard to do, or easy
+        else if (byLift)
             *pAction |= NAV_ACT_LIFT, *pPenalty += 2048;
         else
             return 0;
@@ -652,6 +929,8 @@ static void Nav_Search(int32_t const startSect, vec2_t const startPos, int32_t c
             int32_t penalty;
             if (!Nav_EdgePassable(sectNum, wallNum, &action, &penalty))
                 continue;
+            if (s_navTight[wallNum] && !Nav_OpeningFits(sectNum, wallNum))  // walls move and glass breaks
+                continue;
 
             vec2_t const mid = Nav_WallMid(wallNum);
             int32_t const cost = node.cost + FindDistance2D(mid.x - entry.x, mid.y - entry.y) + penalty + s_navWallPenalty[wallNum] + 16;
@@ -670,7 +949,7 @@ static void Nav_Search(int32_t const startSect, vec2_t const startPos, int32_t c
         }
 
         int32_t const teleDest = s_navTeleDest[sectNum];
-        if (teleDest >= 0 && s_navClosed[teleDest] != s_navStamp)
+        if (teleDest >= 0 && sectNum != s_navNoTele && s_navClosed[teleDest] != s_navStamp)
         {
             spritetype const *const tele = &sprite[s_navTeleSprite[sectNum]];
             spritetype const *const dest = &sprite[s_navTeleOut[sectNum]];
@@ -693,7 +972,7 @@ static void Nav_Search(int32_t const startSect, vec2_t const startPos, int32_t c
     }
 }
 
-static inline int32_t Nav_Reached(int32_t const sectNum)
+static int32_t Nav_Reached(int32_t const sectNum)
 {
     return (unsigned)sectNum < (unsigned)numsectors && s_navVisit[sectNum] == s_navStamp;
 }
@@ -884,6 +1163,7 @@ enum
     BOTGOAL_ENEMY,
     BOTGOAL_ROAM,
     BOTGOAL_LASTSEEN,
+    BOTGOAL_SWITCH,
 };
 
 #define DUKEBOT_MAX_PATH 48
@@ -1272,7 +1552,16 @@ static void DukeBot_Plan(int32_t const botNum)
     DukeBot_ExpireBlocks(b, blocked, &blockedCount);
 
     vec2_t const myPos = { ps->pos.x, ps->pos.y };
+    s_navNoTele = ps->transporter_hold != 0 && s_navTeleDest[ps->cursectnum] >= 0 && s_navTeleAction[ps->cursectnum] == NAV_ACT_NONE ? ps->cursectnum : -1;
+    for (int32_t w = sector[ps->cursectnum].wallptr; s_navNoTele >= 0 && w < sector[ps->cursectnum].wallptr + sector[ps->cursectnum].wallnum; ++w)
+    {
+        uint8_t action;
+        int32_t penalty;
+        if (wall[w].nextsector >= 0 && Nav_EdgePassable(ps->cursectnum, w, &action, &penalty))
+            s_navNoTele = -1;
+    }
     Nav_Search(ps->cursectnum, myPos, blocked, blockedCount);
+    s_navNoTele = -1;
     b.planSect = ps->cursectnum;
 
     int32_t const armed = DukeBot_ArmedWell(ps);
@@ -1374,6 +1663,31 @@ static void DukeBot_Plan(int32_t const botNum)
         }
     }
 
+    // A switch that opens the way to more of the map.
+    for (int32_t i = 0; i < s_navSwitchCount; ++i)
+    {
+        auto const &sw = s_navSwitch[i];
+        if (sw.pressedUntil > (int32_t)g_moveThingsCount || DukeBot_Avoided(b, sw.spriteNum))
+            continue;
+        int32_t const cost = Nav_CostTo(sw.sectNum, sw.pos);
+        if (cost >= NAV_UNREACHABLE || !Nav_SwitchIsUseful(i))
+            continue;
+
+        int64_t score = (int64_t)45 * 100000 / (cost + 1500);
+        if (b.goalKind == BOTGOAL_SWITCH && b.goalSprite == sw.spriteNum)
+            score = score * keepBonus / 100;
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestKind = BOTGOAL_SWITCH;
+            bestSprite = sw.spriteNum;
+            bestPlayer = -1;
+            bestSect = sw.sectNum;
+            bestPos = sw.pos;
+            bestCost = cost;
+        }
+    }
+
     // Chase the last place we saw our target for a while.
     if (b.target >= 0 && !b.targetVisible && (int32_t)(g_moveThingsCount - b.targetLastSeen) < REALGAMETICSPERSEC * 4
         && !shrunk && !healthLow)
@@ -1432,8 +1746,8 @@ static void DukeBot_Plan(int32_t const botNum)
         // Time to get there: a running player covers about 24 units a tic; plus some slack.
         b.goalTimer = clamp<int32_t>(REALGAMETICSPERSEC * 3 + bestCost / 20, REALGAMETICSPERSEC * 4, REALGAMETICSPERSEC * 25);
         DMLOG(2, "%s goal %s %d (sector %d)\n", DukeMatch_PlayerName(botNum),
-              bestKind == BOTGOAL_ITEM ? "item" : bestKind == BOTGOAL_ENEMY ? "enemy" : bestKind == BOTGOAL_LASTSEEN ? "lastseen" : "roam",
-              bestKind == BOTGOAL_ITEM ? sprite[bestSprite].picnum : bestPlayer, bestSect);
+              bestKind == BOTGOAL_ITEM ? "item" : bestKind == BOTGOAL_ENEMY ? "enemy" : bestKind == BOTGOAL_LASTSEEN ? "lastseen" : bestKind == BOTGOAL_SWITCH ? "switch" : "roam",
+              bestSprite >= 0 ? sprite[bestSprite].picnum : bestPlayer, bestSect);
     }
 
     b.goalKind   = bestKind;
@@ -1458,7 +1772,6 @@ static void DukeBot_SetStep(DukeBotState_t &b, int32_t const index)
 }
 
 static vec2_t DukeBot_StepPoint(int32_t botNum, int32_t *pFinal);
-static int32_t Nav_HasRoom(vec2_t p, int32_t sectNum);
 static int32_t DukeBot_LineClear(vec2_t from, int32_t fromSect, vec2_t to, int32_t toSect, int32_t okWall);
 
 static void DukeBot_UpdateStep(int32_t const botNum)
@@ -1543,13 +1856,27 @@ static double Nav_PointToLine2(double const px, double const py, double const ax
     return ox * ox + oy * oy;
 }
 
+// A wall that a player cannot stand close to: solid, or a closed door.
+static int32_t Nav_WallIsSolid(int32_t const wallNum)
+{
+    int32_t const nextSect = wall[wallNum].nextsector;
+    if (nextSect < 0 || (wall[wallNum].cstat & 1))
+        return 1;
+    return sector[nextSect].floorz - sector[nextSect].ceilingz < NAV_CROUCH_HEIGHT
+           || (sector[nextSect].lotag & 0x80ff) == ST_25_SLIDING_DOOR;
+}
+
 static int32_t Nav_HasRoom(vec2_t const p, int32_t const sectNum)
 {
     if (inside(p.x, p.y, sectNum) != 1)
         return 0;
     for (int32_t w = sector[sectNum].wallptr; w < sector[sectNum].wallptr + sector[sectNum].wallnum; ++w)
-        if ((wall[w].nextsector < 0 || (wall[w].cstat & 1))
+        if (Nav_WallIsSolid(w)
             && Nav_PointToLine2(p.x, p.y, wall[w].x, wall[w].y, wall[wall[w].point2].x, wall[wall[w].point2].y) < (double)(DUKEBOT_RADIUS * DUKEBOT_RADIUS))
+            return 0;
+    for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
+        if (DukeBot_SpriteIsObstacle(i) && (sprite[i].cstat & 48) == 0
+            && max(klabs(p.x - sprite[i].x), klabs(p.y - sprite[i].y)) < (sprite[i].clipdist << 2) + DUKEBOT_RADIUS)
             return 0;
     return 1;
 }
@@ -1583,7 +1910,11 @@ static vec2_t DukeBot_StepPoint(int32_t const botNum, int32_t *const pFinal)
         int32_t const margin = min(len / 2, 224) * 1024 / len;
         int32_t const nearest = clamp<int64_t>(t, margin, 1024 - margin);
 
-        // Where a solid wall stands right behind it, look for room further along the opening.
+        int32_t const fromSect = wall[w->nextwall].nextsector;
+        int32_t const maxStep = !(b.stepAction & NAV_ACT_JUMP) ? NAV_STEP_HEIGHT
+                                : sector[fromSect].lotag == ST_1_ABOVE_WATER ? NAV_WATER_JUMP : NAV_JUMP_HEIGHT;
+
+        // Where a solid wall stands right behind it, or a slope is too high, look further along the opening.
         vec2_t best = {};
         for (int32_t k = 0; k <= 16; ++k)
         {
@@ -1606,7 +1937,8 @@ static vec2_t DukeBot_StepPoint(int32_t const botNum, int32_t *const pFinal)
             }
             if (k == 0)
                 best = p;
-            if (Nav_HasRoom(p, b.stepSect))
+            if (Nav_HasRoom(p, b.stepSect)
+                && ((b.stepAction & (NAV_ACT_OPEN | NAV_ACT_LIFT)) || Nav_StepUp(fromSect, b.stepWall, at) <= maxStep))
                 return p;
         }
         return best;
@@ -1752,7 +2084,7 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
 
         // Where does the segment leave this sector?
         int32_t exitWall = -1;
-        double exitT = 2.0;
+        double exitT = 2.0, exitU = 0.0;
         int32_t const inDoor = Nav_ClosedSwingingDoor(sectNum);
         int32_t const startWall = sector[sectNum].wallptr;
         int32_t const endWall = startWall + sector[sectNum].wallnum;
@@ -1776,6 +2108,7 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
                     if (t > tPos + 1e-6 && t < exitT)
                     {
                         exitT = t;
+                        exitU = u;
                         exitWall = w;
                     }
                     continue;
@@ -1823,13 +2156,18 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
             int32_t penalty;
             if (!Nav_EdgePassable(sectNum, exitWall, &action, &penalty))
                 return s_lineClearWhy = 3, 0;
-            if ((action & ~NAV_ACT_CROUCH) != 0 && exitWall != okWall)
+            if (action != 0 && exitWall != okWall)
                 return s_lineClearWhy = 4, 0;
+            if (action == 0 && ((sector[sectNum].floorstat | sector[nextSect].floorstat) & 2)
+                && Nav_StepUp(sectNum, exitWall, (int32_t)(exitU * 1024.0)) > NAV_STEP_HEIGHT)
+                return s_lineClearWhy = 8, 0;
         }
         if (exitWall == okWall && nextSect == toSect)
         {
             // Through the opening; a thin sector can end before the segment does. An open leaf of a
-            // swinging door can stand right behind it.
+            // swinging door can stand right behind it, or something else.
+            if (DukeBot_SpriteBlocks(nextSect, from, to))
+                return 0;
             for (int32_t w = sector[nextSect].wallptr; w < sector[nextSect].wallptr + sector[nextSect].wallnum; ++w)
             {
                 vec2_t const p1 = { wall[w].x, wall[w].y };
@@ -2175,7 +2513,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
     if (b.goalTimer <= 0 && b.goalKind != BOTGOAL_NONE)
     {
         // Out of time: an item it did not get to is skipped for a while.
-        if (b.goalKind == BOTGOAL_ITEM && !goalGone)
+        if (b.goalSprite >= 0 && !goalGone)
         {
             DukeBot_AvoidSprite(b, b.goalSprite);
             DMLOG(2, "%s gives up on item %d\n", DukeMatch_PlayerName(botNum), b.goalSprite);
@@ -2294,7 +2632,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
 
         // On the item and it is still there: a shrunk player cannot take items, and some sit
         // out of reach above or below. Skip it for a while.
-        if (b.goalKind == BOTGOAL_ITEM && ++b.arrivedTics > REALGAMETICSPERSEC)
+        if (b.goalSprite >= 0 && ++b.arrivedTics > REALGAMETICSPERSEC)
         {
             DMLOG(2, "%s cannot take item %d\n", DukeMatch_PlayerName(botNum), b.goalSprite);
             DukeBot_AvoidSprite(b, b.goalSprite);
@@ -2336,8 +2674,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
                 DukeBot_BlockWall(b, b.stepWall);
                 s_navWallPenalty[b.stepWall] = min(s_navWallPenalty[b.stepWall] + 6000, 60000);
             }
-            if (b.goalKind == BOTGOAL_ITEM)
-                DukeBot_AvoidSprite(b, b.goalSprite);
+            DukeBot_AvoidSprite(b, b.goalSprite);
             b.goalKind = BOTGOAL_NONE;
             b.replanTimer = 0;
         }
@@ -2490,6 +2827,23 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
         DukeBot_SelectWeapon(botNum, DukeBot_ChooseWeapon(botNum, 2500, TARGET_NORMAL));
     }
 
+    if (b.goalKind == BOTGOAL_SWITCH && finalStep && steerDist < 200 && ps->cursectnum == b.goalSect && !(targetAlive && b.targetVisible))
+    {
+        faceAng = getangle(sprite[b.goalSprite].x - ps->pos.x, sprite[b.goalSprite].y - ps->pos.y);
+        if (klabs(G_GetAngleDelta(facing, faceAng)) < 60 && ++b.openTimer >= 6)
+        {
+            out->bits |= BIT(SK_OPEN);
+            b.openTimer = 0;
+            DMLOG(2, "%s presses the switch %d\n", DukeMatch_PlayerName(botNum), b.goalSprite);
+            for (int32_t i = 0; i < s_navSwitchCount; ++i)
+                if (s_navSwitch[i].spriteNum == b.goalSprite)
+                    s_navSwitch[i].pressedUntil = g_moveThingsCount + REALGAMETICSPERSEC * 8;
+            DukeBot_AvoidSprite(b, b.goalSprite);
+            b.goalKind = BOTGOAL_NONE;
+            b.replanTimer = REALGAMETICSPERSEC / 2;
+        }
+    }
+
     if (shrunk && targetAlive && !targetFrozen)
     {
         // Small and helpless: run away from the target.
@@ -2505,6 +2859,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
         ++s_botFireTics[botNum];
     }
 
+    int32_t doorOpens = 0;
     int32_t const liftSect = (b.stepAction & NAV_ACT_LIFT) && b.stepSect >= 0 && Nav_IsLiftLotag(sector[b.stepSect].lotag) ? b.stepSect : ps->cursectnum;
     int32_t const liftMoves = (unsigned)liftSect < (unsigned)numsectors
                               && (GetAnimationGoal(&sector[liftSect].floorz) >= 0 || GetAnimationGoal(&sector[liftSect].ceilingz) >= 0);
@@ -2521,8 +2876,11 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
             if (!(targetAlive && b.targetVisible))
                 faceAng = stepPointAng;
             sectortype *const door = &sector[b.stepSect];
-            int32_t const moving = GetAnimationGoal(&door->ceilingz) >= 0 || GetAnimationGoal(&door->floorz) >= 0;
+            int32_t moving = GetAnimationGoal(&door->ceilingz) >= 0 || GetAnimationGoal(&door->floorz) >= 0;
+            for (int32_t w = door->wallptr; (door->lotag & 0xff) == ST_9_SLIDING_ST_DOOR && w < door->wallptr + door->wallnum; ++w)
+                moving |= GetAnimationGoal(&wall[w].x) >= 0 || GetAnimationGoal(&wall[w].y) >= 0;
             int32_t const open = (door->lotag & 0x8000) != 0;
+            doorOpens = moving || ((door->lotag & 0xff) == ST_25_SLIDING_DOOR && open);
             if (!moving && !open && klabs(G_GetAngleDelta(facing, stepPointAng)) < 200 && ++b.openTimer >= 6)
             {
                 out->bits |= BIT(SK_OPEN);
@@ -2545,7 +2903,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
             out->bits |= BIT(SK_JUMP);
             b.jumpTimer = 12;
         }
-        if ((b.stepAction & NAV_ACT_CROUCH) && toStep < 512)
+        if ((b.stepAction & NAV_ACT_CROUCH) && toStep < 512 && !(b.stepAction & NAV_ACT_JUMP))  // both together don't jump
             out->bits |= BIT(SK_CROUCH);
         if (b.stepAction & NAV_ACT_DIVE)
             out->bits |= BIT(SK_CROUCH);
@@ -2593,7 +2951,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
 
     // --- Stuck handling ---
     // A bot that wants to go somewhere has to get away from where it was; fighting does not count.
-    if (wantMove && speed != 0 && !liftMoves && !(targetAlive && b.targetVisible)
+    if (wantMove && speed != 0 && !liftMoves && !doorOpens && !(targetAlive && b.targetVisible)
         && FindDistance2D(ps->pos.x - b.stuckPos.x, ps->pos.y - b.stuckPos.y) + (klabs(ps->pos.z - b.stuckPos.z) >> 6) < 512)
     {
         if (++b.stuckTimer >= (b.stuckLevel ? 12 : 20))
@@ -2664,8 +3022,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
                             DMLOG(2, "%s gives up on wall %d (penalty now %d)\n", DukeMatch_PlayerName(botNum), b.stepWall,
                                   s_navWallPenalty[b.stepWall]);
                         }
-                        if (b.goalKind == BOTGOAL_ITEM)
-                            DukeBot_AvoidSprite(b, b.goalSprite);
+                        DukeBot_AvoidSprite(b, b.goalSprite);
                         b.goalKind = BOTGOAL_NONE;
                         b.replanTimer = 0;
                         b.detourValid = 0;
@@ -2681,10 +3038,6 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
         b.stuckLevel = 0;
         b.stuckPos = ps->pos;
     }
-
-    if (g_dukeMatchLog >= 5)
-        OSD_Printf("T %d %s %d,%d,%d s%d vel %d,%d ang %d move %d %d,%d spd %d want %d det %d seen %d ladder %d\n", s_matchTics, DukeMatch_PlayerName(botNum),
-                   ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, ps->vel.x, ps->vel.y, facing, moveAng, steer.x, steer.y, speed, wantMove, b.detourValid, b.targetVisible, b.unstickTics);
 
     if (b.unstickTics > 0)
     {
@@ -3119,6 +3472,7 @@ static uint8_t s_spawnUsed[MAXPLAYERS];
 static void DukeMatch_ChooseSpawnPoints(void)
 {
     static uint8_t reach[MAXPLAYERS][MAXPLAYERS];
+    int32_t sectors[MAXPLAYERS] = {};
     int32_t const count = min<int32_t>(g_playerSpawnCnt, MAXPLAYERS);
 
     Bmemset(reach, 0, sizeof(reach));
@@ -3136,18 +3490,22 @@ static void DukeMatch_ChooseSpawnPoints(void)
 
     for (int32_t i = 0; i < count; ++i)
     {
-        Nav_Search(g_playerSpawnPoints[i].sect, g_playerSpawnPoints[i].xy, nullptr, 0);
+        Nav_SearchWithSwitches(g_playerSpawnPoints[i].sect, g_playerSpawnPoints[i].xy);
+        for (int32_t s = 0; s < numsectors; ++s)
+            sectors[i] += Nav_Reached(s);
         for (int32_t j = 0; j < count; ++j)
             reach[i][j] = s_spawnUsed[i] && s_spawnUsed[j] && Nav_Reached(g_playerSpawnPoints[j].sect);
     }
 
-    int32_t best = -1, bestCount = 3;
+    // The largest group of starts that reach each other. On some maps the starts are far apart
+    // behind switches and glass: then the one with the largest part of the map.
+    int32_t best = -1, bestCount = 0;
     for (int32_t i = 0; i < count; ++i)
     {
         int32_t group = 0;
         for (int32_t j = 0; j < count; ++j)
             group += reach[i][j] && reach[j][i];
-        if (group > bestCount)
+        if (group > max(bestCount, 3) || (group > 0 && bestCount < 4 && (best < 0 || group * sectors[i] > bestCount * sectors[best])))
         {
             bestCount = group;
             best = i;
@@ -3155,14 +3513,45 @@ static void DukeMatch_ChooseSpawnPoints(void)
     }
 
     if (best < 0)
-    {
-        DMLOG(1, "no 4 starts reach each other: all %d are used\n", count);
         return;
-    }
 
     for (int32_t j = 0; j < count; ++j)
         s_spawnUsed[j] = reach[best][j] && reach[j][best];
-    DMLOG(1, "%d of %d starts used\n", bestCount, count);
+
+    // Too few for a match: players come in at places of items as well.
+    int32_t added = 0;
+    for (int32_t i = 0; i < MAXSPRITES && bestCount + added < 8 && g_playerSpawnCnt < MAXPLAYERS; ++i)
+    {
+        if (sprite[i].statnum != STAT_ACTOR && sprite[i].statnum != STAT_ZOMBIEACTOR)
+            continue;
+        spritetype const *const s = &sprite[i];
+        if (!DukeBot_ItemAvailable(i) || s->sectnum < 0 || sector[s->sectnum].lotag != 0 || s_navHazard[s->sectnum]
+            || klabs(getflorzofslope(s->sectnum, s->x, s->y) - s->z) > (8 << 8) || !Nav_HasRoom({ s->x, s->y }, s->sectnum))
+            continue;
+
+        int32_t nearest = INT32_MAX;
+        for (int32_t j = 0; j < g_playerSpawnCnt; ++j)
+            if (s_spawnUsed[j])
+                nearest = min(nearest, FindDistance2D(s->x - g_playerSpawnPoints[j].x, s->y - g_playerSpawnPoints[j].y));
+        if (nearest < 3072)
+            continue;
+
+        Nav_SearchWithSwitches(g_playerSpawnPoints[best].sect, g_playerSpawnPoints[best].xy);
+        if (!Nav_Reached(s->sectnum))
+            continue;
+        Nav_SearchWithSwitches(s->sectnum, { s->x, s->y });
+        if (!Nav_Reached(g_playerSpawnPoints[best].sect))
+            continue;
+
+        playerspawn_t &spawn = g_playerSpawnPoints[g_playerSpawnCnt];
+        spawn.xyz  = { s->x, s->y, getflorzofslope(s->sectnum, s->x, s->y) - PHEIGHT };
+        spawn.ang  = DukeBot_RandRange(2048);
+        spawn.sect = s->sectnum;
+        s_spawnUsed[g_playerSpawnCnt++] = 1;
+        ++added;
+    }
+
+    DMLOG(1, "%d of %d starts used, %d places of items added\n", bestCount, count, added);
 }
 
 // A map can have fewer starts than there are players. Every player needs a body; the match puts it
