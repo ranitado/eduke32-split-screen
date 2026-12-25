@@ -52,4 +52,5 @@ extern void G_WriteSplitScreenRelaunchNewGameState(int32_t addonNum, int32_t gam
 extern void G_WriteSplitScreenRelaunchLoadState(int32_t addonNum, char const *path, int32_t separateKeyboardMouse);
 extern void G_ReadSplitScreenRelaunchState(void);
 extern void G_ClearSplitScreenRelaunchState(void);
+extern char g_parametersForRelaunch[BMAX_PATH * 4];
 #endif // cmdline_h__

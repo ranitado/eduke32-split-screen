@@ -29,8 +29,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 extern void G_UpdateSplitScreenLocalInputs(void);
 extern void G_FillSplitScreenInputsForTic(void);
 extern void G_DrawSplitScreenConfigMenus(void);
-extern void G_ClearSplitScreenContinueInput(void);
-extern int32_t G_CheckSplitScreenContinueInput(void);
 extern int32_t G_CopySplitScreenLocalInput(int32_t playerNum, input_t *input);
 // In split-screen play, player 1's START opens their simplified menu instead of the pause menu.
 extern int32_t G_SplitScreenStartOpensPlayerMenu(void);

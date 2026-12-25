@@ -614,6 +614,17 @@ static void M32_drawdebug(void)
 
 static int32_t G_DoThirdPerson(const DukePlayer_t *pp, vec3_t *vect, int16_t *vsectnum, int16_t ang, int16_t horiz)
 {
+    // Each player's camera has its own distance; player 1's is the one that scripts know. A second without use: from the start.
+    static int32_t otherDistance[MAXPLAYERS], otherClock[MAXPLAYERS];
+    bool const isPlayer1 = screenpeek == myconnectindex;
+    int32_t &cameraDistance = isPlayer1 ? CAMERADIST : otherDistance[screenpeek];
+    int32_t &cameraClock = isPlayer1 ? CAMERACLOCK : otherClock[screenpeek];
+    if (!isPlayer1 && (uint32_t)((int32_t)totalclock - cameraClock) > TICRATE)
+    {
+        cameraDistance = 0;
+        cameraClock = (int32_t)totalclock;
+    }
+
     auto const sp = &sprite[pp->i];
     int32_t i, hx, hy;
     int32_t bakcstat = sp->cstat;
@@ -663,16 +674,16 @@ static int32_t G_DoThirdPerson(const DukePlayer_t *pp, vec3_t *vect, int16_t *vs
             i = divscale16(hx,n.x);
         else i = divscale16(hy,n.y);
 
-        if (i < CAMERADIST)
-            CAMERADIST = i;
+        if (i < cameraDistance)
+            cameraDistance = i;
     }
 
-    vect->x += mulscale16(n.x,CAMERADIST);
-    vect->y += mulscale16(n.y,CAMERADIST);
-    vect->z += mulscale16(n.z,CAMERADIST);
+    vect->x += mulscale16(n.x,cameraDistance);
+    vect->y += mulscale16(n.y,cameraDistance);
+    vect->z += mulscale16(n.z,cameraDistance);
 
-    CAMERADIST = min(CAMERADIST+(((int32_t) totalclock-CAMERACLOCK)<<10),65536);
-    CAMERACLOCK = (int32_t) totalclock;
+    cameraDistance = min(cameraDistance+(((int32_t) totalclock-cameraClock)<<10),65536);
+    cameraClock = (int32_t) totalclock;
 
     updatesectorz(vect->x,vect->y,vect->z,vsectnum);
 
@@ -1355,12 +1366,15 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
         ceilZ  = actor[pPlayer->i].ceilingz;
         floorZ = actor[pPlayer->i].floorz;
 
-        if (g_earthquakeTime > 0 && pPlayer->on_ground == 1 && (!G_HaveSplitScreen() || G_GetSplitScreenPlayerCount() <= 1))
+        if (g_earthquakeTime > 0 && pPlayer->on_ground == 1)
         {
-            CAMERA(pos.z) += 256 - (((g_earthquakeTime)&1) << 9);
-            CAMERA(q16ang)   += fix16_from_int((2 - ((g_earthquakeTime)&2)) << 2);
+            if (!G_HaveSplitScreen())
+            {
+                CAMERA(pos.z) += 256 - (((g_earthquakeTime)&1) << 9);
+                CAMERA(q16ang)   += fix16_from_int((2 - ((g_earthquakeTime)&2)) << 2);
+            }
 
-            I_AddForceFeedback(g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_TIME_SCALE);
+            P_AddForceFeedbackForPlayer(playerNum, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_TIME_SCALE);
         }
 
         if (sprite[pPlayer->i].pal == 1)
@@ -5581,17 +5595,7 @@ FAKE_F3:
     if (BUTTON(gamefunc_Map))
     {
         CONTROL_ClearButton(gamefunc_Map);
-        if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
-        {
-            ud.overhead_on = ud.last_overhead;
-            ud.last_overhead = 0;
-        }
-        else
-        {
-            ud.overhead_on++;
-            if (ud.overhead_on == 3) ud.overhead_on = 0;
-            ud.last_overhead = ud.overhead_on;
-        }
+        G_ToggleAutomap(myconnectindex);
 
 #ifdef __ANDROID__
         if (ud.overhead_on == 1)
@@ -7023,7 +7027,19 @@ void drawframe_do(void)
         if (keyboardMouseInputPlayer >= 0)
             P_GetInput(keyboardMouseInputPlayer);
         else
+        {
+            // Nobody plays with the keyboard, but its shortcuts still work.
+            if ((g_player[myconnectindex].ps->gm & (MODE_MENU | MODE_TYPE)) == 0)
+            {
+                ControlInfo info;
+                bool const oldSuppressJoystickInput = CONTROL_SuppressJoystickInput;
+                CONTROL_ProcessBinds();
+                CONTROL_SuppressJoystickInput = true;
+                CONTROL_GetInput(&info);
+                CONTROL_SuppressJoystickInput = oldSuppressJoystickInput;
+            }
             localInput = {};
+        }
 
         G_UpdateSplitScreenLocalInputs();
     }
@@ -7477,6 +7493,10 @@ int app_main(int argc, char const* const* argv)
         G_SetupGameButtons();
         CONFIG_SetupMouse();
         CONFIG_SetupJoystick();
+
+        if (I_ConsoleInputRules())
+            CONTROL_LastSeenInput = LastSeenInput::Joystick;
+        G_RebuildActiveInputs();
 
         CONTROL_JoystickEnabled = (ud.setup.usejoystick && CONTROL_JoyPresent);
         CONTROL_MouseEnabled    = (ud.setup.usemouse && CONTROL_MousePresent);

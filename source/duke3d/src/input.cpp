@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //-------------------------------------------------------------------------
 
 #include "global.h"
+#include "anim.h"
 #include "baselayer.h"
 #include "game.h"
 #include "function.h"
@@ -33,6 +34,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "splitscreen.h"
 #include "splitscreen_input.h"
 
+#ifdef EDUKE32_UWP
+# include "sdl_inc.h"
+#endif
+
 static uint32_t g_menuGamepadClearButtons = 0;
 static uint32_t g_menuGamepadLastButtons = 0;
 static direction g_menuGamepadClearDirection = dir_None;
@@ -44,7 +49,6 @@ static uint32_t g_menuKeyboardMouseClearActions = 0;
 static UserInput g_menuUserInput;
 static int32_t g_menuUserInputDirectionSource = -1;
 static int32_t g_menuUserInputClock = -1;
-static int32_t g_menuLastAdvanceGamepadIndex = -1;
 static int32_t g_menuAllGamepadsUnlockClock = 0;
 static int32_t g_menuInputLockPlayer = 0;
 static int32_t g_menuReturnSuppressUntilClock = 0;
@@ -55,16 +59,125 @@ enum MenuKeyboardMouseAction_t
     MENU_KM_ESCAPE = 1u << 1,
 };
 
+static uint32_t g_gamepadHeldButtons[MAXSPLITSCREENGAMEPADS];
+static uint32_t g_gamepadNewButtons[MAXSPLITSCREENGAMEPADS];
+static uint8_t g_keysHeld[NUMKEYS];
+static int32_t g_mouseHeldButtons;
+static int32_t g_newKeyPress;
+static uint32_t g_inputPollClock;
+static uint32_t g_gamepadUseClock = (uint32_t)-4000;
+static int32_t g_startingInput = SPLITSCREEN_INPUT_NONE;
+static uint32_t g_startingInputClock;
+static bool g_keyboardWasUsed;
+int32_t g_consoleInputRules;
+
+int32_t I_ConsoleInputRules(void)
+{
+#ifdef EDUKE32_UWP
+    return 1;
+#else
+    return g_consoleInputRules;
+#endif
+}
+
+int32_t I_KeyboardIsReal(void) { return !I_ConsoleInputRules() || g_keyboardWasUsed; }
+
+void I_PollInputDevices(void)
+{
+    uint32_t const now = timerGetTicks();
+    // After loading or a cutscene, what is still held is not a new press.
+    bool const resumed = now - g_inputPollClock > 500;
+    g_inputPollClock = now;
+
+    for (int gamepadIndex = 0; gamepadIndex < MAXSPLITSCREENGAMEPADS; ++gamepadIndex)
+    {
+        gamepadstate_t state {};
+        uint32_t buttons = 0;
+        if (joyGetGamepadState(gamepadIndex, &state) == 0 && state.connected)
+            buttons = state.buttons | (state.axes[GAMEPAD_AXIS_TRIGGERLEFT] > 16000 ? GAMEPADSTATE_TRIGGERLEFT : 0)
+                    | (state.axes[GAMEPAD_AXIS_TRIGGERRIGHT] > 16000 ? GAMEPADSTATE_TRIGGERRIGHT : 0);
+
+        g_gamepadNewButtons[gamepadIndex] = resumed ? 0 : buttons & ~g_gamepadHeldButtons[gamepadIndex];
+        g_gamepadHeldButtons[gamepadIndex] = buttons;
+
+        if (buttons)
+        {
+            g_gamepadUseClock = now;
+            CONTROL_LastSeenInput = LastSeenInput::Joystick;
+        }
+
+        if (g_gamepadNewButtons[gamepadIndex] & ((1u << CONTROLLER_BUTTON_A) | (1u << CONTROLLER_BUTTON_START)))
+        {
+            g_startingInput = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
+            g_startingInputClock = now;
+        }
+    }
+
+    int32_t keyPress = 0;
+    for (int i = 1; i < NUMKEYS; ++i)
+    {
+        uint8_t const held = KB_KeyPressed(i) != 0;
+        if (held && !g_keysHeld[i])
+            keyPress = i;
+        g_keysHeld[i] = held;
+    }
+
+    int32_t const mouseButtons = MOUSE_GetButtons();
+    if (keyPress == 0 && (mouseButtons & ~g_mouseHeldButtons) != 0)
+        keyPress = -1;
+    g_mouseHeldButtons = mouseButtons;
+
+    // Some systems send a key along with a pad's button. On a console the first key must come when no pad is used.
+    if (resumed || now - g_gamepadUseClock < (I_KeyboardIsReal() ? 100u : 4000u))
+        keyPress = 0;
+
+#ifdef EDUKE32_UWP
+    if (SDL_IsTextInputActive())  // the console's own on-screen keyboard
+        keyPress = 0;
+#endif
+
+    g_newKeyPress = keyPress;
+    if (keyPress != 0)
+    {
+        g_keyboardWasUsed = true;
+        g_startingInput = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+        g_startingInputClock = now;
+        CONTROL_LastSeenInput = LastSeenInput::Keyboard;
+    }
+}
+
+uint32_t I_GetNewGamepadButtons(int32_t const gamepadIndex)
+{
+    return (unsigned)gamepadIndex < MAXSPLITSCREENGAMEPADS ? g_gamepadNewButtons[gamepadIndex] : 0;
+}
+
+int32_t I_GetNewKeyPress(void) { return g_newKeyPress; }
+
+int32_t I_TakeStartingInput(void)
+{
+    int32_t const input = timerGetTicks() - g_startingInputClock < 4000 ? g_startingInput : SPLITSCREEN_INPUT_NONE;
+    g_startingInput = SPLITSCREEN_INPUT_NONE;
+    return input;
+}
+
 static bool I_IsGameMenuInputRestricted(void)
 {
     auto const player = g_player[myconnectindex].ps;
-    return player != nullptr && (player->gm & MODE_GAME) != 0;
+    // Any pad may skip a cutscene.
+    return player != nullptr && (player->gm & (MODE_GAME | MODE_EOL)) == MODE_GAME && g_animPtr == nullptr;
 }
 
 static bool I_IsGameMenuOpen(void)
 {
     auto const player = g_player[myconnectindex].ps;
     return player != nullptr && (player->gm & (MODE_GAME | MODE_MENU)) == (MODE_GAME | MODE_MENU);
+}
+
+// The title's menus: there is no game to go back to, so START chooses, like A.
+static bool I_IsTitleMenuOpen(void)
+{
+    auto const player = g_player[myconnectindex].ps;
+    return player != nullptr && (player->gm & (MODE_GAME | MODE_MENU)) == MODE_MENU;
 }
 
 static bool I_MenuAllGamepadsAllowed(void)
@@ -123,7 +236,8 @@ static bool I_IsMenuGamepadAllowed(int const gamepadIndex)
     if (I_IsGameMenuOpen() && I_MenuInputLockActive())
     {
         int32_t const lockedGamepadIndex = G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(g_menuInputLockPlayer));
-        return lockedGamepadIndex >= 0 && lockedGamepadIndex == gamepadIndex;
+        // (opened with the keyboard: only the other players' pads wait)
+        return lockedGamepadIndex >= 0 ? lockedGamepadIndex == gamepadIndex : !I_IsGamepadAssignedToNonPrimaryPlayer(gamepadIndex);
     }
 
     int32_t const assignedGamepadIndex = G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(myconnectindex));
@@ -188,13 +302,10 @@ static void I_UpdateMenuPrimaryGamepadFromActivity(void)
         joySetPrimaryGamepadIndex(activeGamepadIndex);
 }
 
-static uint32_t I_GetAllowedMenuGamepadButtons(direction * const heldDirection = nullptr, int32_t * const advanceGamepadIndex = nullptr,
-                                              int32_t * const heldDirectionGamepadIndex = nullptr)
+static uint32_t I_GetAllowedMenuGamepadButtons(direction * const heldDirection = nullptr, int32_t * const heldDirectionGamepadIndex = nullptr)
 {
     if (heldDirection != nullptr)
         *heldDirection = dir_None;
-    if (advanceGamepadIndex != nullptr)
-        *advanceGamepadIndex = -1;
     if (heldDirectionGamepadIndex != nullptr)
         *heldDirectionGamepadIndex = -1;
 
@@ -212,8 +323,6 @@ static uint32_t I_GetAllowedMenuGamepadButtons(direction * const heldDirection =
             continue;
 
         buttons |= state.buttons;
-        if (advanceGamepadIndex != nullptr && *advanceGamepadIndex < 0 && (state.buttons & (1u << CONTROLLER_BUTTON_A)))
-            *advanceGamepadIndex = gamepadIndex;
 
         if (rawDirection == dir_None || heldDirection == nullptr || *heldDirection != dir_None)
             continue;
@@ -439,8 +548,7 @@ static UserInput *I_GetUserInput(void)
 
     direction heldDirection = dir_None;
     int32_t heldDirectionGamepadIndex = -1;
-    int32_t advanceGamepadIndex = -1;
-    uint32_t const buttons = I_GetAllowedMenuGamepadButtons(&heldDirection, &advanceGamepadIndex, &heldDirectionGamepadIndex);
+    uint32_t const buttons = I_GetAllowedMenuGamepadButtons(&heldDirection, &heldDirectionGamepadIndex);
     if (heldDirection == dir_None && restrictGamepadInput)
     {
         heldDirection = I_GetPrimaryControllerMenuDirectionFallback();
@@ -459,23 +567,26 @@ static UserInput *I_GetUserInput(void)
         g_menuUserInputDirectionSource = heldDirectionGamepadIndex;
     }
 
-    bool const gamepadAdvanceActive = I_ApplyMenuGamepadButtonFilter(info.b_advance, buttons, CONTROLLER_BUTTON_A);
+    I_ApplyMenuGamepadButtonFilter(info.b_advance, buttons, CONTROLLER_BUTTON_A);
     bool const preserveClassicReturn = !restrictGamepadInput || keyboardEscapeActive || mouseReturnActive;
     bool const preserveClassicEscape = !restrictGamepadInput || keyboardEscapeActive;
     I_ApplyMenuGamepadButtonFilter(info.b_return, buttons, CONTROLLER_BUTTON_B, preserveClassicReturn);
     // During split-screen play START opens player 1's simplified menu (splitscreen_input.cpp), whose
     // first entry opens this pause menu. Keyboard Escape still opens the pause menu directly.
     uint32_t const escapeButtons = G_SplitScreenStartOpensPlayerMenu() ? buttons & ~(1u << CONTROLLER_BUTTON_START) : buttons;
-    I_ApplyMenuGamepadButtonFilter(info.b_escape, escapeButtons, CONTROLLER_BUTTON_START, preserveClassicEscape);
+    if (I_IsTitleMenuOpen())
+    {
+        info.b_escape = keyboardEscapeActive;
+        I_ApplyMenuGamepadButtonFilter(info.b_advance, buttons, CONTROLLER_BUTTON_START);
+    }
+    else
+        I_ApplyMenuGamepadButtonFilter(info.b_escape, escapeButtons, CONTROLLER_BUTTON_START, preserveClassicEscape);
 
     if (I_ShouldSuppressMenuBackInput())
     {
         info.b_return = false;
         info.b_escape = false;
     }
-
-    if (info.b_advance)
-        g_menuLastAdvanceGamepadIndex = gamepadAdvanceActive ? advanceGamepadIndex : -1;
 
     g_menuUserInput = info;
     g_menuUserInputClock = inputClock;
@@ -507,7 +618,7 @@ void I_ClearAllInput(void)
     MOUSE_ClearAllButtons();
     JOYSTICK_ClearAllButtons();
     CONTROL_ClearAllButtons();
-    g_menuGamepadClearButtons = I_GetAllowedMenuGamepadButtons(&heldDirection, nullptr, &heldDirectionGamepadIndex);
+    g_menuGamepadClearButtons = I_GetAllowedMenuGamepadButtons(&heldDirection, &heldDirectionGamepadIndex);
     g_menuGamepadLastButtons = 0;
     g_menuGamepadClearDirection = heldDirection;
     g_menuGamepadClearDirectionSource = heldDirectionGamepadIndex;
@@ -518,7 +629,6 @@ void I_ClearAllInput(void)
     g_menuUserInput = {};
     g_menuUserInputDirectionSource = -1;
     g_menuUserInputClock = -1;
-    g_menuLastAdvanceGamepadIndex = -1;
     mouseAdvanceClickState();
 }
 
@@ -557,16 +667,8 @@ int32_t I_AdvanceTrigger(void)
     if (I_TextSubmit())
         return 1;
 
-    if (KB_KeyPressed(sc_Space))
-    {
-        g_menuLastAdvanceGamepadIndex = -1;
-        return 1;
-    }
-
-    return 0;
+    return KB_KeyPressed(sc_Space) != 0;
 }
-
-int32_t I_GetMenuAdvanceGamepadIndex(void) { return g_menuLastAdvanceGamepadIndex; }
 
 void I_TextSubmitClear(void) { I_ClearAllInput(); }
 

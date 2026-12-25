@@ -218,7 +218,7 @@ static void G_ShowScores(void)
             if (!g_player[i].playerquitflag)
                 continue;
 
-            minitext(70, SCORESHEETOFFSET+90+t, g_player[i].user_name, g_player[i].ps->palookup, 2+8+16+ROTATESPRITE_MAX);
+            minitext(70, SCORESHEETOFFSET+90+t, P_GetPlayerDisplayName(i, tempbuf, sizeof(tempbuf)), g_player[i].ps->palookup, 2+8+16+ROTATESPRITE_MAX);
 
             Bsprintf(tempbuf, "%-4d", g_player[i].ps->frag);
             minitext(170, SCORESHEETOFFSET+90+t, tempbuf, 2, 2+8+16+ROTATESPRITE_MAX);
@@ -2685,7 +2685,7 @@ static void G_DisplayMPResultsScreen(void)
         Bsprintf(tempbuf, "%d", i+1);
 
         minitext(30, 90+t, tempbuf, 0, 2+8+16+128);
-        minitext(38, 90+t, g_player[i].user_name, g_player[i].ps->palookup, 2+8+16+128);
+        minitext(38, 90+t, P_GetPlayerDisplayName(i, tempbuf, sizeof(tempbuf)), g_player[i].ps->palookup, 2+8+16+128);
 
         for (y=0; y<g_mostConcurrentPlayers; y++)
         {
@@ -2726,15 +2726,16 @@ static void G_DisplayMPResultsScreen(void)
     minitext(45, 96+(8*7), "Deaths", 8, 2+8+16+128);
 }
 
-static void G_ClearResultsInput(void)
+// Any player may go on. A pad's button counts once, when it goes down.
+static bool G_CheckResultsInput(void)
 {
-    I_ClearAllInput();
-    G_ClearSplitScreenContinueInput();
-}
+    I_PollInputDevices();
 
-static int32_t G_CheckResultsInput(void)
-{
-    return I_CheckAllInput() || G_CheckSplitScreenContinueInput();
+    uint32_t newButtons = 0;
+    for (int gamepadIndex = 0; gamepadIndex < MAXSPLITSCREENGAMEPADS; ++gamepadIndex)
+        newButtons |= I_GetNewGamepadButtons(gamepadIndex);
+
+    return KB_KeyWaiting() || MOUSE_GetButtons() || newButtons != 0;
 }
 
 static int32_t G_PrintTime_ClockPad(void)
@@ -2951,7 +2952,7 @@ void G_BonusScreen(int32_t bonusonly)
             S_PlaySound(BONUSMUSIC);
 
         videoNextPage();
-        G_ClearResultsInput();
+        I_ClearAllInput();
         fadepal(0, 0, 0, 252, 0, -28);
         totalclock = 0;
 
@@ -2969,8 +2970,9 @@ void G_BonusScreen(int32_t bonusonly)
 
             if (G_CheckResultsInput())
             {
-                G_ClearResultsInput();
-                break;
+                I_ClearAllInput();
+                if (totalclock >= TICRATE)  // somebody may still have been shooting
+                    break;
             }
         }
 
@@ -2999,7 +3001,7 @@ void G_BonusScreen(int32_t bonusonly)
         S_PlaySound(BONUSMUSIC);
 
     videoNextPage();
-    G_ClearResultsInput();
+    I_ClearAllInput();
     fadepal(0, 0, 0, 252, 0, -4);
     bonuscnt = 0;
     totalclock = 0;
@@ -3347,7 +3349,7 @@ void G_BonusScreen(int32_t bonusonly)
 
                 if (G_CheckResultsInput() && totalclock >(60*2)) // JBF 20030809
                 {
-                    G_ClearResultsInput();
+                    I_ClearAllInput();
                     if (totalclock < (60*13))
                     {
                         KB_FlushKeyboardQueue();

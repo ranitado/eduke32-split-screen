@@ -46,7 +46,8 @@ typedef struct _savehead
     // 16 bytes
 
     uint32_t userbytever;
-    uint8_t filler[2];
+    uint8_t playerMask;  // the local players in the game, bit 7: not started by one player alone; 0 in older saves
+    uint8_t filler;
     int16_t health;
 
     uint8_t comprthres;
@@ -70,6 +71,7 @@ typedef struct _savehead
 
     uint8_t getPtrSize() const { return ptrsize & 0x7Fu; }
     bool isAutoSave() const { return !!(ptrsize & (1u<<7u)); }
+    uint32_t getPlayerMask() const { return (playerMask & 15u) ? (playerMask & 15u) : ((1u << (numplayers & 7u)) - 1u) & 15u; }
 } savehead_t;
 #pragma pack(pop)
 

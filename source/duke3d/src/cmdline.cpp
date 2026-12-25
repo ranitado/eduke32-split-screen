@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "screens.h"
 #include "renderlayer.h"
 #include "cmdline.h"
+#include "input.h"
 
 int32_t g_commandSetup = 0;
 int32_t g_noSetup = 0;
@@ -127,6 +128,47 @@ void G_ReadSplitScreenRelaunchState(void)
 
     Bfclose(fp);
     G_ClearSplitScreenRelaunchState();
+}
+
+char g_parametersForRelaunch[BMAX_PATH * 4];
+
+// The game restarts itself for an add-on: the player's folders, settings file and sound stay as they were started.
+static void G_CollectParametersForRelaunch(int32_t const argc, char const * const * const argv)
+{
+    static char const * const names[] = { "usecwd", "noautoload", "nosteam", "nodinput", "noxinput", "nocontroller", "ns", "nm", "consoleinput" };
+    static char const * const namesWithValue[] = { "cfg", "game_dir", "j", "name", "cachesize" };
+
+    g_parametersForRelaunch[0] = '\0';
+
+    for (int i = 1; i < argc; ++i)
+    {
+        if (argv[i][0] != '-' && argv[i][0] != '/')
+            continue;
+
+        char const * const name = argv[i] + 1;
+        int wordCount = 0;
+
+        for (auto const known : names)
+            if (!Bstrcasecmp(name, known))
+                wordCount = 1;
+        for (auto const known : namesWithValue)
+            if (!Bstrcasecmp(name, known) && i + 1 < argc)
+                wordCount = 2;
+
+        for (int word = 0; word < wordCount; ++word)
+        {
+            // (a backslash before the closing quote would escape it)
+            char const * const text = argv[i + word];
+            int32_t length = Bstrlen(text);
+            if (length > 1 && text[length - 1] == '\\')
+                --length;
+
+            size_t const used = Bstrlen(g_parametersForRelaunch);
+            Bsnprintf(g_parametersForRelaunch + used, sizeof(g_parametersForRelaunch) - used, " \"%.*s\"", length, text);
+        }
+
+        i += max(wordCount - 1, 0);
+    }
 }
 
 void G_ShowParameterHelp(void)
@@ -279,6 +321,8 @@ void G_CheckCommandLine(int32_t argc, char const * const * argv)
     }
 #endif
 
+    G_CollectParametersForRelaunch(argc, argv);
+
     if (argc > 1)
     {
         size_t constexpr size = ARRAY_SIZE(tempbuf);
@@ -323,6 +367,12 @@ void G_CheckCommandLine(int32_t argc, char const * const * argv)
 
                         i++;
                     }
+                    i++;
+                    continue;
+                }
+                if (!Bstrcasecmp(c+1, "consoleinput"))
+                {
+                    g_consoleInputRules = 1;
                     i++;
                     continue;
                 }

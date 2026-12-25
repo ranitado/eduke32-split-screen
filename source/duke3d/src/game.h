@@ -704,9 +704,16 @@ static FORCE_INLINE int32_t G_NormalizeSplitScreenInput(int32_t input)
     return clamp<int32_t>(input, SPLITSCREEN_INPUT_KEYBOARD_MOUSE, SPLITSCREEN_INPUT_NONE);
 }
 
+// What the player uses now (see splitscreen.h), not what the config says.
 static FORCE_INLINE int32_t G_GetSplitScreenPlayerInput(int32_t const playerNum)
 {
-    return G_NormalizeSplitScreenInput(ud.config.SplitScreenPlayerInput[G_GetSplitScreenPlayerConfigIndex(playerNum)]);
+    return g_splitScreenActiveInput[G_GetSplitScreenPlayerConfigIndex(playerNum)];
+}
+
+// Whose controller settings: 0 are ud.config.Joystick*, 1 to 3 ud.config.SplitScreenJoystick*[profile - 1].
+static FORCE_INLINE int32_t G_GetControllerProfileForPlayer(int32_t const playerNum)
+{
+    return clamp<int32_t>(playerNum, 0, MAXSPLITSCREENCONTROLLERS - 1);
 }
 
 static FORCE_INLINE int32_t G_GetSplitScreenInputGamepadIndex(int32_t const input)
@@ -729,7 +736,7 @@ static FORCE_INLINE int32_t G_SplitScreenInputHasKeyboardMouse(int32_t const inp
 static FORCE_INLINE int32_t G_GetSplitScreenKeyboardMousePlayer(void)
 {
     for (int32_t playerNum = 0; playerNum < MAXSPLITSCREENCONTROLLERS; ++playerNum)
-        if (G_SplitScreenInputHasKeyboardMouse(G_NormalizeSplitScreenInput(ud.config.SplitScreenPlayerInput[playerNum])))
+        if (G_SplitScreenInputHasKeyboardMouse(g_splitScreenActiveInput[playerNum]))
             return playerNum;
 
     return -1;

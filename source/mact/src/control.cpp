@@ -742,6 +742,10 @@ void CONTROL_ScanForControllers()
 {
     joyScanDevices();
     CONTROL_ResetJoystickValues();
+
+    // A pad that goes away must not leave its stick pushed.
+    for (auto &joyAxis : joyAxes)
+        joyAxis.axis = joyAxis.last = {};
 }
 
 bool CONTROL_Startup(controltype which, int32_t(*TimeFunction)(void), int32_t ticspersecond)

@@ -91,7 +91,7 @@ enum : int
 
 static input_t g_splitScreenLocalInputs[MAXPLAYERS];
 static uint32_t g_splitScreenPrevButtons[MAXPLAYERS];
-static uint8_t g_splitScreenIgnoreHeldButtons[MAXPLAYERS];
+static uint32_t g_splitScreenIgnoredButtons[MAXPLAYERS]; // until they are released, triggers (GAMEPADSTATE_*) too
 static uint8_t g_splitScreenPrevAxisActive[MAXPLAYERS][GAMEPAD_AXIS_COUNT][2];
 static int16_t g_splitScreenRunTriggerBaseline[MAXPLAYERS][GAMEPAD_AXIS_COUNT];
 static uint8_t g_splitScreenRunTriggerBaselineSet[MAXPLAYERS][GAMEPAD_AXIS_COUNT];
@@ -99,10 +99,8 @@ static uint8_t g_splitScreenPadConnected[MAXPLAYERS];
 static int8_t g_splitScreenWeaponQueuedDir[MAXPLAYERS];
 static uint8_t g_splitScreenWeaponHeld[MAXPLAYERS][2];
 static split_config_menu_state_t g_splitScreenConfigMenu[MAXPLAYERS];
-static uint32_t g_splitScreenContinuePrevButtons[MAX_LOCAL_GAMEPADS];
-static uint32_t g_splitScreenJoinPrevButtons[MAX_LOCAL_GAMEPADS];
-static uint32_t g_splitScreenKeyboardMenuPrevActions;
-static uint8_t g_splitScreenJoinSuppressFrames[MAXPLAYERS];
+static uint32_t g_playersWithInput; // the last time the game was not paused
+static bool g_missingInputPause;
 static uint64_t g_splitScreenAimLastTicks[MAXPLAYERS];
 
 static char const * const s_splitMenuAutoAimNames[] = { "Never", "Always", "Hitscan only" };
@@ -118,9 +116,11 @@ static void G_PlaySplitScreenMenuSound(int const sound)
     S_PlaySound(sound);
 }
 
+static bool G_CanReassignInput(void);
+
 static bool G_HasNativeSplitScreenGamepads(void)
 {
-    return G_HaveSplitScreen() || G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(myconnectindex)) >= 0;
+    return G_HaveSplitScreen() || !G_SplitScreenInputHasKeyboardMouse(G_GetSplitScreenPlayerInput(myconnectindex));
 }
 
 static int G_GetGamepadIndexForPlayer(int const playerNum)
@@ -137,33 +137,12 @@ static int G_GetPlayerForGamepadIndex(int const gamepadIndex)
     return -1;
 }
 
-static bool G_IsGamepadIndexConnected(int const gamepadIndex)
+static int G_GetPlayerWhoNeedsInput(void)
 {
-    if ((unsigned)gamepadIndex >= (unsigned)MAX_LOCAL_GAMEPADS || gamepadIndex >= joyGetConnectedGamepadCount())
-        return false;
-
-    gamepadstate_t state {};
-    return joyGetGamepadState(gamepadIndex, &state) == 0 && state.connected;
-}
-
-static bool G_PlayerHasConnectedAssignedInput(int const playerNum)
-{
-    int32_t const playerInput = G_GetSplitScreenPlayerInput(playerNum);
-    if (playerInput == SPLITSCREEN_INPUT_NONE)
-        return false;
-
-    if (G_SplitScreenInputHasKeyboardMouse(playerInput))
-        return true;
-
-    return G_IsGamepadIndexConnected(G_GetSplitScreenInputGamepadIndex(playerInput));
-}
-
-static int G_GetActivePlayerWithoutConnectedInput(void)
-{
-    for (int viewIndex = 0, playerCount = min<int32_t>(G_GetSplitScreenPlayerCount(), MAX_LOCAL_PLAYERS); viewIndex < playerCount; ++viewIndex)
+    for (int viewIndex = 0; viewIndex < G_GetSplitScreenPlayerCount(); ++viewIndex)
     {
         int const playerNum = G_GetSplitScreenPlayer(viewIndex);
-        if ((unsigned)playerNum < MAX_LOCAL_PLAYERS && !G_PlayerHasConnectedAssignedInput(playerNum))
+        if (G_SplitScreenPlayerNeedsInput(playerNum))
             return playerNum;
     }
 
@@ -179,57 +158,6 @@ static bool G_GamepadButtonPressed(uint32_t const buttons, uint32_t const previo
 {
     uint32_t const mask = (1u << button);
     return (buttons & mask) != 0 && (previousButtons & mask) == 0;
-}
-
-static int G_GetSplitScreenContinueViewCount(void)
-{
-    return G_HasNativeSplitScreenGamepads() ? min<int32_t>(G_GetSplitScreenPlayerCount(), MAX_LOCAL_PLAYERS) : 0;
-}
-
-static void G_ClearSplitScreenContinueInputLocal(void)
-{
-    int const viewCount = G_GetSplitScreenContinueViewCount();
-
-    for (int gamepadIndex = 0; gamepadIndex < MAX_LOCAL_GAMEPADS; ++gamepadIndex)
-        g_splitScreenContinuePrevButtons[gamepadIndex] = 0;
-
-    for (int viewIndex = 0; viewIndex < viewCount; ++viewIndex)
-    {
-        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
-        int const gamepadIndex = G_GetGamepadIndexForPlayer(playerNum);
-        if ((unsigned)gamepadIndex >= MAX_LOCAL_GAMEPADS)
-            continue;
-
-        gamepadstate_t state {};
-        g_splitScreenContinuePrevButtons[gamepadIndex] = joyGetGamepadState(gamepadIndex, &state) == 0 ? state.buttons : 0;
-    }
-}
-
-static int32_t G_CheckSplitScreenContinueInputLocal(void)
-{
-    int const viewCount = G_GetSplitScreenContinueViewCount();
-    int32_t pressed = 0;
-
-    for (int viewIndex = 0; viewIndex < viewCount; ++viewIndex)
-    {
-        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
-        int const gamepadIndex = G_GetGamepadIndexForPlayer(playerNum);
-        if ((unsigned)gamepadIndex >= MAX_LOCAL_GAMEPADS)
-            continue;
-
-        gamepadstate_t state {};
-        uint32_t const buttons = joyGetGamepadState(gamepadIndex, &state) == 0 ? state.buttons : 0;
-
-        pressed |= (buttons & ~g_splitScreenContinuePrevButtons[gamepadIndex]) != 0;
-        g_splitScreenContinuePrevButtons[gamepadIndex] = buttons;
-    }
-
-    return pressed;
-}
-
-static int G_GetControllerProfileForPlayer(int const playerNum)
-{
-    return clamp(playerNum, 0, MAXSPLITSCREENCONTROLLERS - 1);
 }
 
 static int32_t const (*G_GetConfiguredButtonFunctions(int const controllerProfile))[2]
@@ -844,56 +772,6 @@ static void G_UpdateSplitScreenConfigMenu(int const playerNum, int const control
     G_UpdateSplitScreenConfigMenuFromActions(playerNum, controllerProfile, upPressed, downPressed, leftPressed, rightPressed, acceptPressed, backPressed);
 }
 
-enum split_keyboard_menu_action_t : uint32_t
-{
-    SPLIT_KEYMENU_UP     = 1u << 0,
-    SPLIT_KEYMENU_DOWN   = 1u << 1,
-    SPLIT_KEYMENU_LEFT   = 1u << 2,
-    SPLIT_KEYMENU_RIGHT  = 1u << 3,
-    SPLIT_KEYMENU_ACCEPT = 1u << 4,
-    SPLIT_KEYMENU_BACK   = 1u << 5,
-};
-
-static uint32_t G_GetSplitScreenKeyboardMenuActions(void)
-{
-    uint32_t actions = 0;
-
-    if (KB_KeyPressed(sc_UpArrow))
-        actions |= SPLIT_KEYMENU_UP;
-    if (KB_KeyPressed(sc_DownArrow))
-        actions |= SPLIT_KEYMENU_DOWN;
-    if (KB_KeyPressed(sc_LeftArrow))
-        actions |= SPLIT_KEYMENU_LEFT;
-    if (KB_KeyPressed(sc_RightArrow))
-        actions |= SPLIT_KEYMENU_RIGHT;
-    if (KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter) || KB_KeyPressed(sc_Space))
-        actions |= SPLIT_KEYMENU_ACCEPT;
-    if (KB_KeyPressed(sc_Escape) || KB_KeyPressed(sc_BackSpace))
-        actions |= SPLIT_KEYMENU_BACK;
-
-    return actions;
-}
-
-static int G_GetActiveKeyboardMouseSplitScreenPlayer(void)
-{
-    for (int viewIndex = 0, playerCount = min<int32_t>(G_GetSplitScreenPlayerCount(), MAX_LOCAL_PLAYERS); viewIndex < playerCount; ++viewIndex)
-    {
-        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
-        if ((unsigned)playerNum < MAX_LOCAL_PLAYERS && G_SplitScreenInputHasKeyboardMouse(G_GetSplitScreenPlayerInput(playerNum)))
-            return playerNum;
-    }
-
-    return -1;
-}
-
-static void G_UpdateSplitScreenKeyboardMenuInput(void)
-{
-    // Keyboard/mouse keeps its normal global menu behavior. Even when assigned to
-    // a secondary player for gameplay, Escape opens the full pause menu instead
-    // of the per-player simplified split-screen menu. Keyboard join edge state is
-    // handled in G_UpdateSplitScreenJoinInputs().
-}
-
 static char const *G_GetIndexedName(char const * const * const names, int const count, int const index)
 {
     return names[clamp(index, 0, count - 1)];
@@ -1082,6 +960,29 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     }
 }
 
+static void G_DrawMissingInputMessage(int const viewIndex, int const playerNum)
+{
+    splitscreen_viewport_t viewport {};
+    if (!G_CanReassignInput() || !G_SplitScreenPlayerNeedsInput(playerNum) || G_GetSplitScreenViewport(viewIndex, &viewport) != 0)
+        return;
+
+    bool const padIsOff = G_GetGamepadIndexForPlayer(playerNum) >= 0;
+    bool const keyboardToo = I_KeyboardIsReal() && G_GetSplitScreenKeyboardMousePlayer() < 0;
+    char const * const lines[] = { padIsOff ? "Controller disconnected" : "No controller",
+                                   keyboardToo ? "Press any key or button" : "Press any button on a controller" };
+
+    int32_t const zoom = min<int32_t>(divscale16(viewport.width, 320), divscale16(viewport.height, 200));
+    int y = viewport.y + viewport.height * 5 / 8;
+    for (auto const line : lines)
+    {
+        G_ScreenText(MF_Bluefont.tilenum, (viewport.x + viewport.width / 2) << 16, y << 16, mulscale16(MF_Bluefont.zoom, zoom), 0, 0, line,
+                     0, MF_Bluefont.pal, (g_textstat | ROTATESPRITE_FULL16 | RS_TOPLEFT) & ~(RS_AUTO | RS_NOCLIP), 0,
+                     MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y, MF_Bluefont.between.x, MF_Bluefont.between.y,
+                     MF_Bluefont.textflags | TEXT_XCENTER, viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
+        y += mulscale16(10, zoom);
+    }
+}
+
 static int16_t G_ScaleAxisToVelocity(int16_t const value, int const maxValue)
 {
     if (!value)
@@ -1156,7 +1057,6 @@ static void G_ClearSplitScreenPadInput(int const playerNum)
     g_splitScreenWeaponQueuedDir[playerNum] = 0;
     memset(g_splitScreenWeaponHeld[playerNum], 0, sizeof(g_splitScreenWeaponHeld[playerNum]));
     g_splitScreenAimLastTicks[playerNum] = 0;
-    g_splitScreenJoinSuppressFrames[playerNum] = 0;
 }
 
 static void G_UpdateSplitScreenWeaponHeldState(int const playerNum, int const controllerProfile, gamepadstate_t const &state)
@@ -1191,6 +1091,132 @@ static void G_FreezeSplitScreenPadInput(int const playerNum, gamepadstate_t cons
     }
 }
 
+// Buttons that did something else (joined, skipped a cutscene) do nothing in play until they are pressed again.
+static void G_RemoveIgnoredButtons(int const playerNum, gamepadstate_t &state)
+{
+    uint32_t &ignored = g_splitScreenIgnoredButtons[playerNum];
+
+    for (int axis : { GAMEPAD_AXIS_TRIGGERLEFT, GAMEPAD_AXIS_TRIGGERRIGHT })
+    {
+        uint32_t const trigger = axis == GAMEPAD_AXIS_TRIGGERLEFT ? GAMEPADSTATE_TRIGGERLEFT : GAMEPADSTATE_TRIGGERRIGHT;
+        if (state.axes[axis] < DIGITAL_AXIS_DEADZONE)
+            ignored &= ~trigger;
+        else if (ignored & trigger)
+            state.axes[axis] = 0;
+    }
+
+    ignored &= state.buttons | GAMEPADSTATE_TRIGGERLEFT | GAMEPADSTATE_TRIGGERRIGHT;
+    state.buttons &= ~ignored;
+}
+
+static void G_PauseGame(bool const pause)
+{
+    ud.pause_on = pause;
+    if (pause || ud.config.MusicToggle)
+        S_PauseMusic(pause);
+    S_PauseSounds(pause);
+    pub = pus = NUMPAGES;
+}
+
+// When a player's controller goes off the game waits until that player has an input again. START, the Pause key or the
+// pause menu go on without it.
+static void G_UpdateMissingInputPause(void)
+{
+    uint32_t const playerMask = G_GetActiveSplitScreenPlayerMask();
+    uint32_t playersWithInput = 0;
+    for (int playerNum = 0; playerNum < MAX_LOCAL_PLAYERS; ++playerNum)
+        if ((playerMask & (1u << playerNum)) && !G_SplitScreenPlayerNeedsInput(playerNum))
+            playersWithInput |= 1u << playerNum;
+
+    bool const inputLost = (g_playersWithInput & playerMask & ~playersWithInput) != 0;
+
+    if (g_missingInputPause)
+    {
+        if (ud.pause_on && inputLost)
+            return;
+        if (ud.pause_on)
+            G_PauseGame(false);
+        g_missingInputPause = false;
+    }
+    else if (ud.pause_on)
+        return;
+    else if (inputLost)
+    {
+        g_missingInputPause = true;
+        G_PauseGame(true);
+        return;
+    }
+
+    g_playersWithInput = playersWithInput;
+}
+
+// The view still settles (after the start, a landing, a kick) while the player's pad is off or their own menu is open.
+static void G_UpdateViewWithoutInput(int const playerNum)
+{
+    if (ud.recstat || ud.pause_on)
+        return;
+
+    input_t input {};
+    P_UpdateAngles(playerNum, input);
+}
+
+// The buttons that are not part of a player's input. Those for the whole game go through G_HandleLocalKeys, as keys do.
+static void G_HandlePadHotkeys(int const playerNum, int const controllerProfile, gamepadstate_t const &state)
+{
+    auto * const pPlayer = g_player[playerNum].ps;
+
+    if (G_GamepadFunctionPressed(playerNum, controllerProfile, state, gamefunc_Map))
+    {
+        G_ToggleAutomap(playerNum);
+        g_restorePalette = 1;
+        G_UpdateScreenArea();
+    }
+
+    if (G_GamepadFunctionPressed(playerNum, controllerProfile, state, gamefunc_Third_Person_View))
+    {
+        pPlayer->over_shoulder_on = !pPlayer->over_shoulder_on;
+        if (playerNum == myconnectindex)
+        {
+            CAMERADIST  = 0;
+            CAMERACLOCK = (int32_t)totalclock;
+        }
+        P_DoQuote(QUOTE_VIEW_MODE_OFF + pPlayer->over_shoulder_on, pPlayer);
+    }
+
+    if (G_GamepadFunctionPressed(playerNum, controllerProfile, state, gamefunc_AutoRun))
+    {
+        int32_t const alwaysRun = !G_GetLocalPlayerAlwaysRunSetting(playerNum);
+        ud.config.SplitScreenPlayerAlwaysRun[G_GetSplitScreenPlayerConfigIndex(playerNum)] = alwaysRun;
+        if (playerNum == myconnectindex)
+            ud.auto_run = alwaysRun;
+        P_DoQuote(QUOTE_RUN_MODE_OFF + alwaysRun, pPlayer);
+    }
+
+    for (int const gameFunction : { gamefunc_Show_Opponents_Weapon, gamefunc_Toggle_Crosshair, gamefunc_Quick_Save, gamefunc_Quick_Load })
+        if (G_GamepadFunctionPressed(playerNum, controllerProfile, state, gameFunction))
+            CONTROL_ButtonState |= UINT64_C(1) << gameFunction;
+}
+
+static bool G_UpdatePadCrouching(int const playerNum, int const controllerProfile, gamepadstate_t const &state)
+{
+    auto * const pPlayer = g_player[playerNum].ps;
+    if (pPlayer->cheat_phase > 0)
+        return false;
+
+    // KEEPINSYNC P_GetInput
+    bool const crouchHeld  = G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Crouch);
+    int const  sectorLotag = pPlayer->cursectnum != -1 ? sector[pPlayer->cursectnum].lotag : 0;
+    bool const crouchable  = sectorLotag != 2 && (sectorLotag != 1 || pPlayer->spritebridge) && !pPlayer->jetpack_on;
+
+    if (G_GamepadFunctionPressed(playerNum, controllerProfile, state, gamefunc_Toggle_Crouch))
+        pPlayer->crouch_toggle = !pPlayer->crouch_toggle && crouchable;
+
+    if (crouchHeld || G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Jump) || pPlayer->jetpack_on || (!crouchable && pPlayer->on_ground))
+        pPlayer->crouch_toggle = 0;
+
+    return crouchHeld || pPlayer->crouch_toggle || (!crouchable && G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Toggle_Crouch));
+}
+
 static void G_BuildSplitScreenPadInput(int const playerNum, int const controllerProfile, gamepadstate_t const &state)
 {
     auto *const pPlayer = g_player[playerNum].ps;
@@ -1201,6 +1227,8 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
     }
 
     auto &input = g_splitScreenLocalInputs[playerNum];
+    // Frames come more often than tics: what was pressed since the last tic must not get lost.
+    uint32_t const oldBits = input.bits, oldExtBits = input.extbits;
     input       = {};
     g_splitScreenPadConnected[playerNum] = 0;
 
@@ -1213,24 +1241,17 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
 
     g_splitScreenPadConnected[playerNum] = 1;
 
-    // After a cutscene, buttons still held (START, used to skip it) are not new presses.
-    if (g_splitScreenIgnoreHeldButtons[playerNum])
-    {
-        g_splitScreenIgnoreHeldButtons[playerNum] = 0;
-        g_splitScreenPrevButtons[playerNum] = state.buttons;
-    }
-
-    if (g_splitScreenJoinSuppressFrames[playerNum] > 0)
-    {
-        --g_splitScreenJoinSuppressFrames[playerNum];
-        G_FreezeSplitScreenPadInput(playerNum, state);
-        return;
-    }
-
     bool const pauseEdgePressed = G_GamepadButtonPressed(state.buttons, g_splitScreenPrevButtons[playerNum], GP_START);
     // Player 1 included: their simplified menu's Pause Menu entry opens the full pause menu.
     if (G_HaveSplitScreen())
     {
+        if (pauseEdgePressed && g_missingInputPause)
+        {
+            G_PauseGame(false);
+            G_FreezeSplitScreenPadInput(playerNum, state);
+            return;
+        }
+
         if (pauseEdgePressed)
         {
             if (g_splitScreenConfigMenu[playerNum].page == SPLIT_CONFIG_MENU_CLOSED)
@@ -1252,6 +1273,7 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
         {
             G_UpdateSplitScreenConfigMenu(playerNum, controllerProfile, state);
             G_FreezeSplitScreenPadInput(playerNum, state);
+            G_UpdateViewWithoutInput(playerNum);
             return;
         }
     }
@@ -1262,8 +1284,11 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
         G_UpdatePreviousGamepadState(playerNum, state);
         g_splitScreenWeaponQueuedDir[playerNum] = 0;
         g_splitScreenAimLastTicks[playerNum] = 0;
+        g_player[playerNum].lastViewUpdate = 0;
         return;
     }
+
+    G_HandlePadHotkeys(playerNum, controllerProfile, state);
 
     bool const fireHeld       = G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Fire);
     bool const altFireHeld    = G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Alt_Fire);
@@ -1303,8 +1328,7 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
     input.bits |= (1u << SK_AIMMODE);
     input.bits |= ((uint32_t)playerRunning << SK_RUN);
     input.bits |= ((uint32_t)G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Jump) << SK_JUMP);
-    input.bits |= ((uint32_t)(G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Crouch)
-                           || G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Toggle_Crouch)) << SK_CROUCH);
+    input.bits |= ((uint32_t)G_UpdatePadCrouching(playerNum, controllerProfile, state) << SK_CROUCH);
     input.bits |= ((uint32_t)G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Open) << SK_OPEN);
     input.bits |= ((uint32_t)G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Quick_Kick) << SK_QUICK_KICK);
     input.bits |= ((uint32_t)G_GamepadFunctionPressed(playerNum, controllerProfile, state, gamefunc_Center_View) << SK_CENTER_VIEW);
@@ -1344,17 +1368,13 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
         weaponSelection = 14;
     else if (G_GamepadFunctionHeld(controllerProfile, state, gamefunc_Alt_Weapon))
         weaponSelection = 13;
-    else if (nextWeapon)
+    else if (nextWeapon || (dpadSelect && input.fvel > 0))
         weaponSelection = 12;
-    else if (prevWeapon)
+    else if (prevWeapon || (dpadSelect && input.fvel < 0))
         weaponSelection = 11;
 
     if (weaponSelection)
         input.bits |= ((uint32_t)weaponSelection << SK_WEAPON_BITS);
-    else if (nextWeapon)
-        input.bits |= (12u << SK_WEAPON_BITS);
-    else if (prevWeapon)
-        input.bits |= (11u << SK_WEAPON_BITS);
 
     if (dpadSelect)
     {
@@ -1382,38 +1402,41 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
     input.extbits |= ((uint32_t)(G_GetConfiguredAimAssist(controllerProfile) != 0) << EK_GAMEPAD_AIM_ASSIST);
     input.extbits |= ((uint32_t)precisionAim << EK_GAMEPAD_PRECISION_AIM);
 
+    input.bits |= (input.bits & SK_WEAPON_MASK) ? oldBits & ~SK_WEAPON_MASK : oldBits;
+    input.extbits |= oldExtBits;
+
     if (!ud.recstat)
         P_UpdateAngles(playerNum, input);
 
     G_UpdatePreviousGamepadState(playerNum, state);
 }
 
-static bool G_CanHandleDropInInput(void)
+// A player without an input can get one in every game.
+static bool G_CanReassignInput(void)
 {
-    if (g_netServer || g_netClient)
-        return false;
-
     auto const primaryPlayer = g_player[myconnectindex].ps;
-    if (primaryPlayer == nullptr || (primaryPlayer->gm & MODE_GAME) == 0 || (primaryPlayer->gm & (MODE_MENU | MODE_TYPE)) != 0 || ud.pause_on)
-        return false;
-
-    return ud.m_coop == 1 || !G_HaveSplitScreen();
+    return !g_netServer && !g_netClient && ud.recstat != 2 && primaryPlayer != nullptr
+        && (primaryPlayer->gm & (MODE_GAME | MODE_MENU | MODE_TYPE | MODE_EOL)) == MODE_GAME;
 }
 
 static bool G_CanJoinCurrentGame(void)
 {
-    return G_CanHandleDropInInput() && G_GetSplitScreenPlayerCount() < MAX_LOCAL_PLAYERS;
+    return !ud.pause_on && G_GetSplitScreenPlayerCount() < MAX_LOCAL_PLAYERS;
 }
 
-static int G_GetJoinPlayerForGamepadIndex(int const gamepadIndex)
+// Any button: the player who played with this pad before it went off, or one who has no input.
+static int G_GetPlayerForFreeGamepad(int const gamepadIndex)
 {
-    int const assignedPlayer = G_GetPlayerForGamepadIndex(gamepadIndex);
-    if (assignedPlayer >= 0)
-        return assignedPlayer;
+    int const awaitingPlayer = G_GetPlayerAwaitingPad(SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex);
+    return awaitingPlayer >= 0 ? awaitingPlayer : G_GetPlayerWhoNeedsInput();
+}
 
-    int const playerWithoutInput = G_GetActivePlayerWithoutConnectedInput();
-    if (playerWithoutInput >= 0)
-        return playerWithoutInput;
+// START: the player who had this pad, or the first one not in the game.
+static int G_GetJoiningPlayer(int const gamepadIndex)
+{
+    int const savedOwner = G_GetSavedSplitScreenInputOwner(SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex);
+    if (savedOwner > 0 && !G_IsSplitScreenPlayerActive(savedOwner))
+        return savedOwner;
 
     for (int playerNum = 1; playerNum < MAX_LOCAL_PLAYERS; ++playerNum)
         if (!G_IsSplitScreenPlayerActive(playerNum))
@@ -1422,96 +1445,65 @@ static int G_GetJoinPlayerForGamepadIndex(int const gamepadIndex)
     return -1;
 }
 
-static int G_GetJoinPlayerForKeyboardMouse(void)
-{
-    int const assignedPlayer = G_GetSplitScreenKeyboardMousePlayer();
-    if (assignedPlayer > 0)
-        return assignedPlayer;
-
-    return -1;
-}
-
 static void G_UpdateSplitScreenJoinInputs(void)
 {
-    bool const canHandleDropIn = G_CanHandleDropInInput();
-    bool const canJoin = G_CanJoinCurrentGame();
-    uint32_t const keyboardActions = G_GetSplitScreenKeyboardMenuActions();
-    bool const keyboardJoinPressed = (keyboardActions & SPLIT_KEYMENU_ACCEPT) != 0
-                                  && (g_splitScreenKeyboardMenuPrevActions & SPLIT_KEYMENU_ACCEPT) == 0;
+    if (!G_CanReassignInput())
+        return;
 
-    if (canJoin && keyboardJoinPressed)
+    int const keyPress = (osd->flags & OSD_DRAW) ? 0 : I_GetNewKeyPress();
+    if (keyPress != 0 && keyPress != sc_Escape && keyPress != sc_Pause && G_GetSplitScreenKeyboardMousePlayer() < 0)
     {
-        int const playerNum = G_GetJoinPlayerForKeyboardMouse();
-        if (playerNum >= 0 && (unsigned)playerNum < MAX_LOCAL_PLAYERS && !G_IsSplitScreenPlayerActive(playerNum))
+        int const playerWithoutInput = G_GetPlayerWhoNeedsInput();
+        int const savedOwner = G_GetSavedSplitScreenInputOwner(SPLITSCREEN_INPUT_KEYBOARD_MOUSE);
+        bool const joins = keyPress == sc_Enter || keyPress == sc_kpad_Enter || keyPress == sc_Space;
+
+        if (playerWithoutInput >= 0)
         {
-            if (G_AddSplitScreenPlayer(playerNum) >= 0)
-            {
-                G_CloseSplitScreenConfigMenu(playerNum);
-                KB_ClearKeyDown(sc_Enter);
-                KB_ClearKeyDown(sc_kpad_Enter);
-                KB_ClearKeyDown(sc_Space);
-                G_PlaySplitScreenMenuSound(PISTOL_BODYHIT);
-            }
+            // Only for now: the player's own pad still is the saved one.
+            G_LendKeyboardToPlayer(playerWithoutInput);
+            I_ClearAllInput();
+            G_PlaySplitScreenMenuSound(PISTOL_BODYHIT);
+        }
+        else if (joins && savedOwner > 0 && G_CanJoinCurrentGame() && G_AddSplitScreenPlayer(savedOwner) >= 0)
+        {
+            G_CloseSplitScreenConfigMenu(savedOwner);
+            I_ClearAllInput();
+            G_PlaySplitScreenMenuSound(PISTOL_BODYHIT);
         }
     }
 
-    g_splitScreenKeyboardMenuPrevActions = keyboardActions;
-
-    int const connectedGamepads = min<int>(joyGetConnectedGamepadCount(), MAX_LOCAL_GAMEPADS);
-    bool suppressUnassignedStartJoin = false;
-    bool startPressedByGamepad[MAX_LOCAL_GAMEPADS] {};
-    int assignedPlayerByGamepad[MAX_LOCAL_GAMEPADS] {};
-    uint32_t gamepadButtons[MAX_LOCAL_GAMEPADS] {};
+    // One pad may be listed twice (Steam): a press that also comes from a player's pad is not somebody else's.
+    uint32_t usedButtons = 0;
+    for (int gamepadIndex = 0; gamepadIndex < MAX_LOCAL_GAMEPADS; ++gamepadIndex)
+        if (G_GetPlayerForGamepadIndex(gamepadIndex) >= 0)
+            usedButtons |= I_GetNewGamepadButtons(gamepadIndex);
 
     for (int gamepadIndex = 0; gamepadIndex < MAX_LOCAL_GAMEPADS; ++gamepadIndex)
     {
+        uint32_t const pressed = I_GetNewGamepadButtons(gamepadIndex) & ~usedButtons;
+        if (pressed == 0 || G_GetPlayerForGamepadIndex(gamepadIndex) >= 0)
+            continue;
+
+        int playerNum = G_GetPlayerForFreeGamepad(gamepadIndex);
+        bool const joins = playerNum < 0 && (pressed & (1u << GP_START)) != 0 && G_CanJoinCurrentGame();
+        if (joins)
+            playerNum = G_GetJoiningPlayer(gamepadIndex);
+        if (playerNum < 0)
+            continue;
+
+        usedButtons |= pressed;
+        G_ChooseSplitScreenInput(playerNum, SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex, joins ? "joins" : "pressed a button");
+        if (joins && G_AddSplitScreenPlayer(playerNum) < 0)
+            continue;
+
         gamepadstate_t state {};
-        gamepadButtons[gamepadIndex] = gamepadIndex < connectedGamepads && joyGetGamepadState(gamepadIndex, &state) == 0 && state.connected
-            ? state.buttons
-            : 0;
-
-        startPressedByGamepad[gamepadIndex] = G_GamepadButtonPressed(gamepadButtons[gamepadIndex], g_splitScreenJoinPrevButtons[gamepadIndex], GP_START);
-        assignedPlayerByGamepad[gamepadIndex] = G_GetPlayerForGamepadIndex(gamepadIndex);
-        if (startPressedByGamepad[gamepadIndex]
-            && assignedPlayerByGamepad[gamepadIndex] >= 0
-            && (unsigned)assignedPlayerByGamepad[gamepadIndex] < MAX_LOCAL_PLAYERS
-            && G_IsSplitScreenPlayerActive(assignedPlayerByGamepad[gamepadIndex]))
-            suppressUnassignedStartJoin = true;
-    }
-
-    for (int gamepadIndex = 0; gamepadIndex < MAX_LOCAL_GAMEPADS; ++gamepadIndex)
-    {
-        gamepadstate_t state {};
-        if (gamepadIndex < connectedGamepads)
-            joyGetGamepadState(gamepadIndex, &state);
-
-        uint32_t const buttons = gamepadButtons[gamepadIndex];
-        bool const startPressed = startPressedByGamepad[gamepadIndex];
-        int const assignedPlayer = assignedPlayerByGamepad[gamepadIndex];
-        int const playerNum = startPressed ? G_GetJoinPlayerForGamepadIndex(gamepadIndex) : assignedPlayer;
-        bool const playerIsActive = playerNum >= 0 && (unsigned)playerNum < MAX_LOCAL_PLAYERS && G_IsSplitScreenPlayerActive(playerNum);
-        bool const canReassignDisconnectedPlayer = canHandleDropIn && startPressed && playerIsActive && assignedPlayer < 0 && !G_PlayerHasConnectedAssignedInput(playerNum);
-        bool const likelyDuplicateUnassignedStart = suppressUnassignedStartJoin && startPressed && assignedPlayer < 0 && !playerIsActive;
-
-        if (!likelyDuplicateUnassignedStart && (canReassignDisconnectedPlayer || (canJoin && !playerIsActive)) && startPressed && playerNum >= 0 && (unsigned)playerNum < MAX_LOCAL_PLAYERS)
-        {
-            if (assignedPlayer < 0)
-            {
-                ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-                CONFIG_WriteSetup(0);
-            }
-
-            if (playerIsActive || G_AddSplitScreenPlayer(playerNum) >= 0)
-            {
-                G_CloseSplitScreenConfigMenu(playerNum);
-                G_FreezeSplitScreenPadInput(playerNum, state);
-                g_splitScreenJoinSuppressFrames[playerNum] = 2;
-                I_ClearAllInput();
-                G_PlaySplitScreenMenuSound(PISTOL_BODYHIT);
-            }
-        }
-
-        g_splitScreenJoinPrevButtons[gamepadIndex] = buttons;
+        joyGetGamepadState(gamepadIndex, &state);
+        G_CloseSplitScreenConfigMenu(playerNum);
+        G_ClearSplitScreenPadInput(playerNum);
+        G_FreezeSplitScreenPadInput(playerNum, state);
+        g_splitScreenIgnoredButtons[playerNum] = UINT32_MAX;
+        I_ClearAllInput();
+        G_PlaySplitScreenMenuSound(PISTOL_BODYHIT);
     }
 }
 
@@ -1519,8 +1511,8 @@ static void G_UpdateSplitScreenJoinInputs(void)
 
 void G_SplitScreenIgnoreHeldButtons(void)
 {
-    for (auto &ignore : g_splitScreenIgnoreHeldButtons)
-        ignore = 1;
+    for (auto &ignored : g_splitScreenIgnoredButtons)
+        ignored = UINT32_MAX;
 }
 
 int32_t G_SplitScreenStartOpensPlayerMenu(void)
@@ -1530,16 +1522,6 @@ int32_t G_SplitScreenStartOpensPlayerMenu(void)
     return G_HaveSplitScreen() && G_GetGamepadIndexForPlayer(myconnectindex) >= 0 && primaryPlayer != nullptr
         && g_animPtr == nullptr
         && (primaryPlayer->gm & (MODE_GAME | MODE_MENU | MODE_TYPE | MODE_EOL)) == MODE_GAME;
-}
-
-void G_ClearSplitScreenContinueInput(void)
-{
-    G_ClearSplitScreenContinueInputLocal();
-}
-
-int32_t G_CheckSplitScreenContinueInput(void)
-{
-    return G_CheckSplitScreenContinueInputLocal();
 }
 
 int32_t G_GetSplitScreenConfigMenu(int32_t const playerNum, int32_t * const entry, char * const text, int32_t const textSize)
@@ -1558,9 +1540,6 @@ int32_t G_GetSplitScreenConfigMenu(int32_t const playerNum, int32_t * const entr
 
 void G_DrawSplitScreenConfigMenus(void)
 {
-    if (!G_HaveSplitScreen())
-        return;
-
     auto const primaryPlayer = g_player[myconnectindex].ps;
     if (primaryPlayer != nullptr && (primaryPlayer->gm & (MODE_MENU | MODE_TYPE)) != 0)
         return;
@@ -1569,6 +1548,7 @@ void G_DrawSplitScreenConfigMenus(void)
     for (int viewIndex = 0; viewIndex < playerCount; ++viewIndex)
     {
         G_DrawSplitScreenConfigMenuForPlayer(viewIndex, G_GetSplitScreenPlayer(viewIndex));
+        G_DrawMissingInputMessage(viewIndex, G_GetSplitScreenPlayer(viewIndex));
     }
 
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
@@ -1576,8 +1556,7 @@ void G_DrawSplitScreenConfigMenus(void)
 
 void G_UpdateSplitScreenLocalInputs(void)
 {
-    M_UpdateDeveloperModeToggle();
-    G_UpdateSplitScreenKeyboardMenuInput();
+    I_PollInputDevices();
 
     // Back to one player (someone disconnected): close player 1's simplified menu, or it
     // would come back, freezing player 1, when someone joins again.
@@ -1585,6 +1564,8 @@ void G_UpdateSplitScreenLocalInputs(void)
         G_CloseAllSplitScreenConfigMenus();
 
     G_UpdateSplitScreenJoinInputs();
+    if (G_CanReassignInput())
+        G_UpdateMissingInputPause();
 
     if (!G_HasNativeSplitScreenGamepads())
     {
@@ -1646,9 +1627,16 @@ void G_UpdateSplitScreenLocalInputs(void)
         int const gamepadIndex = G_GetGamepadIndexForPlayer(playerNum);
         gamepadstate_t state {};
         if ((unsigned)gamepadIndex < MAX_LOCAL_GAMEPADS && joyGetGamepadState(gamepadIndex, &state) == 0)
+        {
+            G_RemoveIgnoredButtons(playerNum, state);
             G_BuildSplitScreenPadInput(playerNum, G_GetControllerProfileForPlayer(playerNum), state);
+        }
         else
+        {
+            G_CloseSplitScreenConfigMenu(playerNum);
             G_ClearSplitScreenPadInput(playerNum);
+            G_UpdateViewWithoutInput(playerNum);
+        }
     }
 
     for (int playerNum = 0; playerNum < MAX_LOCAL_PLAYERS; ++playerNum)
@@ -1709,11 +1697,12 @@ void G_FillSplitScreenInputsForTic(void)
             input = transformedInput;
         }
 
-        if (g_splitScreenWeaponQueuedDir[playerNum] != 0)
-        {
-            g_splitScreenWeaponQueuedDir[playerNum] = 0;
-            g_splitScreenLocalInputs[playerNum].bits &= ~SK_WEAPON_MASK;
-        }
+        if (playerNum == myconnectindex && G_GetSplitScreenKeyboardMousePlayer() < 0)
+            input.bits |= (uint32_t)KB_KeyPressed(sc_Pause) << SK_PAUSE;
+
+        g_splitScreenWeaponQueuedDir[playerNum] = 0;
+        g_splitScreenLocalInputs[playerNum].bits = 0;
+        g_splitScreenLocalInputs[playerNum].extbits = 0;
     }
 }
 

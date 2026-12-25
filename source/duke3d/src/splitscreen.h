@@ -33,16 +33,40 @@ typedef struct splitscreen_viewport_s
     int32_t height;
 } splitscreen_viewport_t;
 
+// What each local player uses right now (SPLITSCREEN_INPUT_*), NONE for players not in the game. Never saved:
+// ud.config.SplitScreenPlayerInput has what the players chose, NONE there meaning Auto.
+extern int32_t g_splitScreenActiveInput[4];
+
 extern int32_t G_HaveSplitScreen(void);
 extern int32_t G_GetConfiguredSplitScreenPlayerCount(void);
 extern int32_t G_GetSplitScreenPlayerCount(void);
 extern int32_t G_GetSplitScreenPlayer(int32_t viewIndex);
 extern int32_t G_GetSplitScreenViewForPlayer(int32_t playerNum);
 extern int32_t G_IsSplitScreenPlayerActive(int32_t playerNum);
+extern void G_SplitScreenGameLoaded(void);
 extern int32_t G_AddSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_DisconnectSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_GetSplitScreenViewport(int32_t viewIndex, splitscreen_viewport_t *viewport);
+extern void G_ToggleAutomap(int32_t playerNum);
 extern void G_SetConfiguredSplitScreenPlayerCount(int32_t playerCount);
 extern void G_SetActiveSplitScreenPlayerCount(int32_t playerCount);
+// The players in the game, bit 0: player 1. Used by saves: after somebody left there may be gaps.
+extern uint32_t G_GetActiveSplitScreenPlayerMask(void);
+extern void G_SetActiveSplitScreenPlayerMask(uint32_t playerMask);
+// Set when the game was started by one player: whoever joins makes it co-op.
+extern int32_t g_splitScreenStartedAlone;
+
+// Gives every player in the game their chosen input again, and the Auto ones what they had, or a free one.
+// changedPlayer: the one whose choice was changed in the menu.
+extern void G_RebuildActiveInputs(int32_t changedPlayer = -1);
+// No input, a pad that is off, or a keyboard that isn't there.
+extern int32_t G_SplitScreenPlayerNeedsInput(int32_t playerNum);
+// A player's own choice: nobody else keeps that input, and it is saved.
+extern void G_ChooseSplitScreenInput(int32_t playerNum, int32_t input, char const *reason);
+extern int32_t G_GetSavedSplitScreenInputOwner(int32_t input); // -1: nobody
+// For a player whose pad is off. Not saved.
+extern void G_LendKeyboardToPlayer(int32_t playerNum);
+// The player who has the keyboard only while this pad is off, or -1.
+extern int32_t G_GetPlayerAwaitingPad(int32_t input);
 
 #endif

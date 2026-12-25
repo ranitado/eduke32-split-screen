@@ -1658,6 +1658,13 @@ static void G_ResetAllPlayers(void)
 
         if (i != 0)
             Bmemcpy(plr.ps, g_player[0].ps, sizeof(DukePlayer_t));
+
+        // Looking straight ahead at once: with a slow first frame their views would stay tilted.
+        if (i != 0 && G_HaveSplitScreen())
+        {
+            plr.ps->oq16horiz = plr.ps->q16horiz = F16(100);
+            plr.ps->return_to_center = 0;
+        }
     }
 
     if (ud.recstat != 2)
