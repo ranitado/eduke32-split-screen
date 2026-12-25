@@ -7915,6 +7915,7 @@ static void Menu_QuitToTitle(void)
     if (ud.recstat == 1)
         G_CloseDemoWrite();
     Menu_ResetTitleScreenTiles();
+    M_MAIN_INGAME.currentEntry = 0;  // the next game's pause menu: not on Main Menu, which ends it at once
 }
 
 /*
