@@ -675,8 +675,9 @@ void P_MoveToRandomSpawnPoint(int playerNum)
     {
         auto const &op = *g_player[j].ps;
 
-        if (j != playerNum && op.dead_flag == 0 && klabs(op.pos.x - p.pos.x) < 512 && klabs(op.pos.y - p.pos.y) < 512)
-            p.opos.z = p.pos.z = op.pos.z;
+        if (j != playerNum && op.dead_flag == 0 && klabs(op.pos.x - p.pos.x) < 512 && klabs(op.pos.y - p.pos.y) < 512
+            && cansee(p.pos.x, p.pos.y, p.pos.z, g_playerSpawnPoints[i].sect, op.pos.x, op.pos.y, op.pos.z, op.cursectnum))
+            p.opos.z = p.pos.z = op.pos.z;  // (not from another storey)
     }
 
     p.bobpos     = p.pos.xy;
