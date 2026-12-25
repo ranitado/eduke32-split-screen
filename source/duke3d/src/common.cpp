@@ -313,6 +313,63 @@ void G_ExtPreInit(int32_t argc,char const * const * argv)
     }
 }
 
+#if defined(EDUKE32_UWP)
+// What a USB drive's "DukeSplitScreen" folder may bring. It can be a copy of a whole PC game folder: the
+// console keeps its own settings and saves, and the files that came with the app are the right version.
+static bool g_usbSettingsAllowed, g_usbSavesAllowed;
+
+static bool G_PathEndsWith(char const *path, char const *suffix)
+{
+    size_t const len = Bstrlen(path), suffixLen = Bstrlen(suffix);
+    return len > suffixLen && !Bstrcasecmp(path + len - suffixLen, suffix);
+}
+
+static bool G_FolderHasFiles(char const *folder, char const *suffix)
+{
+    BDIR *const dir = Bopendir(folder);
+
+    if (dir == nullptr)
+        return false;
+
+    bool found = false;
+
+    while (Bdirent const *const entry = Breaddir(dir))
+        found |= G_PathEndsWith(entry->name, suffix);
+
+    Bclosedir(dir);
+    return found;
+}
+
+static int G_AcceptUSBFile(char const *path, uint64_t)
+{
+    static char const *const dataFiles[] = {
+        ".grp", ".ssi", ".zip", ".pk3", ".con", ".prg", ".def", ".map", ".mhk", ".art", ".dat", ".rts", ".anm", ".ivf", ".dmo",
+        ".ogg", ".flac", ".mid", ".voc", ".wav", ".xm", ".mod", ".it", ".s3m", ".mtm",
+        ".png", ".jpg", ".tga", ".pcx", ".dds", ".md2", ".md3", ".kvx",
+    };
+    static char const *const saveFiles[] = { ".esv", ".esv.addon", ".esv.details", ".esv.progress", ".esv.pickups" };
+
+    if (G_PathEndsWith(path, ".cfg"))
+        return g_usbSettingsAllowed;
+
+    for (char const *const suffix : saveFiles)
+        if (G_PathEndsWith(path, suffix))
+            return g_usbSavesAllowed;
+
+    char appFile[BMAX_PATH];
+    Bsnprintf(appFile, sizeof(appFile), "%s/%s", uwp_get_install_folder(), Bstrrchr(path, '/') + 1);
+
+    if (buildvfs_exists(appFile))
+        return 0;
+
+    for (char const *const suffix : dataFiles)
+        if (G_PathEndsWith(path, suffix))
+            return 1;
+
+    return 0;
+}
+#endif
+
 void G_ExtInit(void)
 {
 #if defined(EDUKE32_UWP)
@@ -323,11 +380,16 @@ void G_ExtInit(void)
     // (opened in between) records it; the GRP scan comes later.
     if (char const *const localFolder = uwp_get_local_folder())
     {
+        char saveFolder[BMAX_PATH];
+        Bsnprintf(saveFolder, sizeof(saveFolder), "%s/saves", localFolder);
+        g_usbSettingsAllowed = !G_FolderHasFiles(localFolder, ".cfg");
+        g_usbSavesAllowed    = !G_FolderHasFiles(localFolder, ".esv") && !G_FolderHasFiles(saveFolder, ".esv");
+
         for (char drive = 'D'; drive <= 'H'; drive++)
         {
             char dir[64];
             Bsnprintf(dir, sizeof(dir), "%c:/DukeSplitScreen", drive);
-            int const copied = uwp_import_folder(dir, localFolder, nullptr, nullptr);
+            int const copied = uwp_import_folder(dir, localFolder, nullptr, G_AcceptUSBFile);
             if (copied >= 0)
                 LOG_F(INFO, "USB data folder %s: %d new file(s) copied to LocalState.", dir, copied);
         }
