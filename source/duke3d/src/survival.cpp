@@ -719,6 +719,7 @@ static int32_t s_emperorHalfH;  // the Cycloid Emperor's; its clip distance is a
 // 0: not there, or not what it is in the game's own script (a CON mod): that skill stays off.
 static int32_t s_aiEnforcerJump, s_aiEnforcerWalk, s_aiEnforcerFlee, s_aiProtectorJump;
 static int32_t s_aiTrooperJetpack, s_aiTrooperWalk, s_aiTrooperHide, s_moveItemTaken;
+static int32_t s_aiBattlelordWalk, s_aiBattlelordRun, s_aiBattlelordShoot;
 static int32_t s_actionPigLying, s_actionBossDead[3];
 
 static int32_t Sv_ScriptLabel(char const *const name)
@@ -748,6 +749,9 @@ static void Sv_FindScriptParts(void)
     s_aiTrooperJetpack = Sv_ScriptAi("AITROOPJETPACK", 0);
     s_aiTrooperWalk    = Sv_ScriptAi("AITROOPSEEKENEMY", seekplayer);
     s_aiTrooperHide    = Sv_ScriptAi("AITROOPHIDE", 0);
+    s_aiBattlelordWalk  = Sv_ScriptAi("AIBOSS1SEEKENEMY", seekplayer);
+    s_aiBattlelordRun   = Sv_ScriptAi("AIBOSS1RUNENEMY", face_player);
+    s_aiBattlelordShoot = Sv_ScriptAi("AIBOSS1SHOOTENEMY", face_player);
     s_moveItemTaken    = Sv_ScriptLabel("RESPAWN_ACTOR_FLAG");
     s_actionPigLying    = Sv_ScriptLabel("APIGDIVESHOOT");
     s_actionBossDead[0] = Sv_ScriptLabel("ABOSS1DEAD");
@@ -2222,10 +2226,10 @@ enum { SV_SPOT_BIGBARRED = 1, SV_SPOT_LEAKY = 2, SV_SPOT_STUCKY = 4 };
 static uint8_t s_spotMemory[SV_MAX_CANDIDATES];
 static int32_t s_spotMemoryLevel = -1, s_spotMemoryCands = -1;
 
-// Spots known to be no good for a full size boss even the first time (the way out is too
-// tight for it a little farther on).
+// Sectors known to be too tight for a full size boss even the first time: it comes in where its
+// way doesn't lead through them (s_bigStuckSect).
 static struct { int16_t level, sect; } const s_bigBossBadSect[] = {
-    { -1, -1 },
+    { 132, 73 },  // Movie Set: the bend of the street
 };
 
 static int32_t Sv_PointSegmentDist(int32_t const px, int32_t const py, int32_t const ax, int32_t const ay, int32_t const bx, int32_t const by)
@@ -3356,7 +3360,7 @@ static void Sv_PickPass(SvPick_t const &o, int32_t const relax, int32_t const se
             SV_SKIP(SV_WHY_TAKEN);
         if (o.avoidSect >= 0 && pathCost < SV_UNREACHABLE && Sv_PathEnters(target, o.cls, c.sect, o.avoidSect))
             SV_SKIP(SV_WHY_AVOIDSECT);
-        if (o.cls == SV_CLASS_BIG && pathCost < SV_UNREACHABLE)
+        if (o.cls == SV_CLASS_BIG && !o.emperor && pathCost < SV_UNREACHABLE)  // (the Emperor stays on its field)
         {
             int32_t blocked = 0;
             for (int32_t k = 0; k < s_bigStuckCount && !blocked; ++k)
@@ -5278,13 +5282,21 @@ static void Sv_FindDecks(void)
 // walk starts or ends on it (ends, when given). An enemy hops, jumps or climbs only at the opening
 // its way leads through, never on its way inside a sector. Mall's shops: the troopers' way ran
 // straight across a 1.1 m dais, into its edge; Duke-Burger's yard 239: across the 2.9 m low wall
-// that stands between its two halves.
+// that stands between its two halves. For flyers a ledge over 1.5 m up: over Hollywood's marquee a
+// Recon's straight way led into the building behind it.
 static int32_t Sv_HighLedge(int32_t const cls, int32_t const sectNum, int32_t const wallNum, vec2_t const *const ends)
 {
     int32_t const next = wall[wallNum].nextsector;
-    if ((unsigned)next >= (unsigned)numsectors
-        || (!(s_platformOf[next] == sectNum && (s_steepPlatform[next] >> cls & 1)) && !Sv_HopLink(cls, sectNum, wallNum)
-            && !Sv_JumpLink(cls, sectNum, wallNum) && !Sv_ClimbLink(cls, sectNum, wallNum)))
+    if ((unsigned)next >= (unsigned)numsectors)
+        return 0;
+    if (cls == SV_CLASS_FLY)
+    {
+        vec2_t const mid = Sv_WallMid(wallNum);
+        if (getflorzofslope(sectNum, mid.x, mid.y) - getflorzofslope(next, mid.x, mid.y) <= (3 * SV_METER / 2) << 4)
+            return 0;
+    }
+    else if (!(s_platformOf[next] == sectNum && (s_steepPlatform[next] >> cls & 1)) && !Sv_HopLink(cls, sectNum, wallNum)
+             && !Sv_JumpLink(cls, sectNum, wallNum) && !Sv_ClimbLink(cls, sectNum, wallNum))
         return 0;
     for (int32_t k = 0; ends && k < 2; ++k)
         if (inside(ends[k].x, ends[k].y, next) == 1
@@ -5294,7 +5306,9 @@ static int32_t Sv_HighLedge(int32_t const cls, int32_t const sectNum, int32_t co
 }
 
 // Can a body of this class walk straight from a to b inside this sector? Walls it already touches
-// only must not get closer (sliding along them is fine).
+// only must not get closer (sliding along them is fine). Cutting a corner over the sector beside it
+// is fine too, but not through that one's walls: Movie Set's Overlord ran from room 73 straight at
+// a door behind the corner of 69, and back, for good.
 static int32_t Sv_WalkClear(int32_t const cls, int32_t const sectNum, vec2_t const a, vec2_t const b, int32_t const playerNum)
 {
     int32_t const clearance = s_classInfo[cls].radius * 3 / 4;
@@ -5304,10 +5318,18 @@ static int32_t Sv_WalkClear(int32_t const cls, int32_t const sectNum, vec2_t con
 
     for (int32_t w = startWall; w < endWall; ++w)
     {
-        if (!Sv_WallBlocksWay(cls, sectNum, w, playerNum) && !Sv_HighLedge(cls, sectNum, w, ends))
-            continue;
         vec2_t const c = { wall[w].x, wall[w].y };
         vec2_t const d = { wall[wall[w].point2].x, wall[wall[w].point2].y };
+        if (!Sv_WallBlocksWay(cls, sectNum, w, playerNum) && !Sv_HighLedge(cls, sectNum, w, ends))
+        {
+            int32_t const next = wall[w].nextsector;
+            if ((unsigned)next < (unsigned)numsectors && Sv_SegmentsCross(a, b, c, d))
+                for (int32_t v = sector[next].wallptr, endV = v + sector[next].wallnum; v < endV; ++v)
+                    if (Sv_SegmentsCross(a, b, { wall[v].x, wall[v].y }, { wall[wall[v].point2].x, wall[wall[v].point2].y })
+                        && Sv_WallBlocks(cls, next, v))
+                        return 0;
+            continue;
+        }
         int32_t const already = Sv_PointSegmentDist(a.x, a.y, c.x, c.y, d.x, d.y);
         if (Sv_SegmentDist(a, b, c, d) < min(clearance, already - 16))
             return 0;
@@ -5774,9 +5796,17 @@ static SvRouteCache_t const *Sv_SectorRoutes(int32_t const cls, int32_t const se
         vec2_t const probe = { v.x + bx * 32 / bl, v.y + by * 32 / bl };
         if (inside(probe.x, probe.y, sectNum) == 1)
             continue;  // a corner of the room, not one sticking out into it
-        int32_t const off = radius + 128;
-        vec2_t const n = { v.x - (int32_t)((int64_t)bx * off / bl), v.y - (int32_t)((int64_t)by * off / bl) };
-        int32_t const nodeSect = Sv_NodeSector(cls, sectNum, n);
+        // Close to the corner where there is no room farther off (Movie Set's room 73: an Overlord
+        // found no way past its corner and went round in circles).
+        int32_t nodeSect = -1;
+        vec2_t n = v;
+        for (int32_t const off : { radius + 128, radius * 3 / 4 + 48 })
+        {
+            n = { v.x - (int32_t)((int64_t)bx * off / bl), v.y - (int32_t)((int64_t)by * off / bl) };
+            nodeSect = Sv_NodeSector(cls, sectNum, n);
+            if (nodeSect >= 0)
+                break;
+        }
         if (nodeSect < 0)
             continue;
         rc.nodeSect[rc.count] = (int16_t)nodeSect;
@@ -7137,8 +7167,6 @@ static void Sv_SteerToward(SvEnemy_t &e, spritetype *const s, int32_t const slot
 static int32_t Sv_Turn(spritetype const *s, int32_t delta);
 static int32_t Sv_OnJetpack(SvEnemy_t const &e);
 static void Sv_JetpackOff(SvEnemy_t &e);
-#define SV_AI_ENFORCER_WALK 8287
-#define SV_AI_ENFORCER_FLEE 8296
 static int32_t Sv_Fleeing(SvEnemy_t const &e);
 static void Sv_SetAi(SvEnemy_t &e, int32_t ai);
 
@@ -7274,6 +7302,22 @@ static int32_t Sv_ClimbStep(SvEnemy_t &e, spritetype *const s, int32_t const mov
     return 1;
 }
 
+// Where the Emperor waits with no way left to a player: at its field's point in this sector, not in
+// the openings the others come in by (it walked about in the mouth of Hollywood's alley and held
+// six Octabrains back).
+static int32_t Sv_EmperorPost(SvEnemy_t const &e, vec2_t *const pOut)
+{
+    if (e.kind != SVK_EMPEROR)
+        return 0;
+    for (int32_t i = 0; i < s_fieldPointCount; ++i)
+        if (s_fieldPointSect[i] == sprite[e.sprite].sectnum)
+        {
+            *pOut = s_fieldPoint[i];
+            return 1;
+        }
+    return 0;
+}
+
 void Survival_SteerActor(int32_t const spriteNum, int32_t const playerNum, int32_t moveFlags)
 {
     if (!g_survivalMode || (unsigned)spriteNum >= MAXSPRITES)
@@ -7346,7 +7390,7 @@ void Survival_SteerActor(int32_t const spriteNum, int32_t const playerNum, int32
     {
         SVLOG(2, "%s (sprite %d) stops running away in sect %d: no player in sight for 3 s\n", s_kinds[e.kind].name, e.sprite,
               (int32_t)s->sectnum);
-        Sv_SetAi(e, SV_AI_ENFORCER_WALK);
+        Sv_SetAi(e, s_aiEnforcerWalk);
         return;
     }
 
@@ -7364,7 +7408,7 @@ void Survival_SteerActor(int32_t const spriteNum, int32_t const playerNum, int32
     vec2_t point;
     if (target < 0)
     {
-        if (Sv_WaitWaypoint(e, &point))
+        if (Sv_WaitWaypoint(e, &point) || Sv_EmperorPost(e, &point))
             Sv_SteerToward(e, s, slot, moveFlags, point);
         return;
     }
@@ -7465,12 +7509,15 @@ static int32_t Sv_ReconHeight(SvEnemy_t const &e, spritetype const *const s, vec
             break;
         bottom = min(bottom, getflorzofslope(sect, p.x, p.y) - (16 << 8) - 1024);
     }
-    if (e.lastWall >= 0 && (unsigned)wall[e.lastWall].nextsector < (unsigned)numsectors)
+    int32_t from = sectNum, w = e.lastWall;
+    for (int32_t o = 0; o < 2 && w >= 0 && (unsigned)wall[w].nextsector < (unsigned)numsectors; ++o)
     {
-        int32_t const nextSect = wall[e.lastWall].nextsector;
-        vec2_t const mid = Sv_WallMid(e.lastWall);
-        top = max(top, max(getceilzofslope(nextSect, mid.x, mid.y), getceilzofslope(sectNum, mid.x, mid.y)) + ZOFFSET5 + 1024);
-        bottom = min(bottom, min(getflorzofslope(nextSect, mid.x, mid.y), getflorzofslope(sectNum, mid.x, mid.y)) - (16 << 8) - 1024);
+        int32_t const to = wall[w].nextsector;
+        vec2_t const mid = Sv_WallMid(w);
+        top = max(top, max(getceilzofslope(to, mid.x, mid.y), getceilzofslope(from, mid.x, mid.y)) + ZOFFSET5 + 1024);
+        bottom = min(bottom, min(getflorzofslope(to, mid.x, mid.y), getflorzofslope(from, mid.x, mid.y)) - (16 << 8) - 1024);
+        from = to;
+        w = Sv_ThinAfter(e, to);  // (the lower opening right behind it: Hollywood's cinema doors)
     }
     if (top >= bottom)
         return (top + bottom) / 2;
@@ -7700,6 +7747,17 @@ int32_t Survival_EnemySpeed(int32_t const spriteNum, int32_t const xvel)
         return 0;  // a climb that fell short: it drops straight back to the foot (Sv_ClimbStep)
     if (s_tic - e.jumpTic < 4 && Sv_InJump(e, &sprite[spriteNum]))
         return 0;  // taking off up a ledge: straight up first (up a ramp, a step forward would put it back on the floor)
+    // The Emperor stands and waits where its field ends (off the opening), or at its post.
+    vec2_t post;
+    if (e.kind == SVK_EMPEROR && !e.direct && e.lastWall >= 0 && !Sv_EmperorSector(wall[e.lastWall].nextsector))
+    {
+        walltype const &w = wall[e.lastWall];
+        if (Sv_PointSegmentDist(s->x, s->y, w.x, w.y, wall[w.point2].x, wall[w.point2].y) < 4 * SV_METER)
+            return 0;
+    }
+    else if (e.kind == SVK_EMPEROR && !e.direct && e.target < 0 && e.lastWall < 0 && Sv_EmperorPost(e, &post)
+             && FindDistance2D(post.x - s->x, post.y - s->y) < SV_METER)
+        return 0;
     return xvel * SV_SPEED_PERCENT / 100;
 }
 
@@ -7986,14 +8044,17 @@ static int32_t Sv_BackOff(SvEnemy_t &e, spritetype const *const s)
         return 1;
 
     // Back, or to a side: where it gets farthest, at least 0.4 m (a little to the side can be all
-    // it takes to let the other one through a door).
+    // it takes to let the other one through a door). Straight along the axes too: bodies are boxes,
+    // and only so does one slide along another.
     vec2_t const here = { s->x, s->y };
     int32_t const back = getangle(-dir.x, -dir.y);
-    static int32_t const turns[] = { 0, 256, -256, 512, -512 };
+    int32_t const angles[] = { back, back + 256, back - 256, back + 512, back - 512, 0, 512, 1024, 1536 };
     int32_t best = 0, bestAng = 0;
-    for (int32_t const turn : turns)
+    for (int32_t const a : angles)
     {
-        int32_t const ang = (back + turn) & 2047;
+        int32_t const ang = a & 2047;
+        if (klabs(G_GetAngleDelta(back, ang)) > 640)
+            continue;
         for (int32_t part = 4; part > best; --part)
         {
             int32_t const len = 3 * SV_METER / 2 * part / 4;
@@ -8380,7 +8441,9 @@ static void Sv_UpdateEnemies(void)
                     e.wpTic = s_tic - 8;
                 }
                 Sv_MaybeOpenDoor(e, e.lastWall >= 0 ? getangle(e.wp.x - s->x, e.wp.y - s->y) : s->ang);
-                if (!e.direct && !Sv_BackOff(e, s))  // (one that sees its target is left to fight it)
+                // (One that sees its target is left to fight it, unless it still can't move after
+                // two more seconds: a pig cop pressed at a corner of the cinema's seats for good.)
+                if ((!e.direct || e.stuck >= 4) && !Sv_BackOff(e, s))
                     Sv_StartUnstick(e);
             }
         }
@@ -10895,6 +10958,9 @@ void Survival_OnLevelEntered(void)
     s_level = SV_LEVEL_ID;
     s_state = SV_STATE_PREGAME;
     s_wave = s_startWave - 1;
+    for (auto const &bad : s_bigBossBadSect)
+        if (bad.level == s_level)
+            Sv_AddBigStuckSect(bad.sect);
     Sv_LoadEmperorField();
     Sv_FindScriptParts();
 
@@ -11349,9 +11415,17 @@ void Survival_EnemyStomped(int32_t const spriteNum, int32_t const playerNum)
 // Survival takes care of team mates: no stomping a shrunk one.
 static int32_t Sv_CheckRespawn(int32_t playerNum, int32_t pressed);
 
-// The Assault Captain never cloaks (out of sight, and back behind a player's back).
+// The Assault Captain never cloaks (out of sight, and back behind a player's back). A Battlelord
+// fires only at players it sees: its script stops it to fire at any within 7 m, behind a wall too,
+// and it stood there.
 int32_t Survival_RefuseAi(int32_t const spriteNum, int32_t const ai)
 {
+    if (s_aiBattlelordShoot > 0 && ai == s_aiBattlelordShoot && s_enemySlot[spriteNum] >= 0)
+    {
+        SvEnemy_t const &e = s_enemy[s_enemySlot[spriteNum]];
+        int32_t const now = AC_AI_ID(actor[spriteNum].t_data);
+        return !e.direct && s_tic - e.targetSeenTic >= SV_TICS && now > 0 && (now == s_aiBattlelordWalk || now == s_aiBattlelordRun);
+    }
     return s_aiTrooperHide > 0 && ai == s_aiTrooperHide && sprite[spriteNum].picnum == LIZTROOP;
 }
 

@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 // closed door standing inside another sector taken away.
 enum { AC_CLOSE, AC_LOCK, AC_TAG, AC_FLOOR, AC_REMOVE };
 
-struct ArenaSector { int16_t sect, expectLotag, op, value; };
+struct ArenaSector { int16_t sect, expectLotag, op; int32_t value; };
 struct ArenaWall { int16_t wall, expectNext; };   // blocked, both sides
 enum { AS_DELETE, AS_LOTAG };
 struct ArenaSprite { int16_t sprite, expectPic, op, value; };
@@ -48,9 +48,11 @@ static ArenaSector const s_hollywoodSectors[] = {
     { 94, 0, AC_CLOSE, 0 },   // the vent from the projection booth's stairs
     { 263, 0, AC_CLOSE, 0 },  // its other end, above the restroom
     { 299, 17, AC_TAG, 0 },   // the lobby's lift up to a secret room: it stays down
+    { 259, 0, AC_FLOOR, -49152 },  // the shaft in the cinema's roof, a way in only: level with the roof
 };
 static ArenaSprite const s_hollywoodSprites[] = {
     { 544, ACTIVATOR__, AS_DELETE, 0 },  // the wall of that secret room
+    { 591, ACTIVATOR__, AS_DELETE, 0 },  // the shaft's lift
 };
 
 // Red Light District
@@ -90,6 +92,7 @@ static ArenaWall const s_movieSetWalls[] = {
 };
 static ArenaSprite const s_movieSetSprites[] = {
     { 184, ACTIVATOR__, AS_DELETE, 0 },   // the way down to the end of the level
+    { 157, 686, AS_DELETE, 0 },           // a cactus by the high ledge: whoever dropped in behind it stayed there
     { 300, TOUCHPLATE__, AS_DELETE, 0 },  // the crater's explosion
     { 335, TOUCHPLATE__, AS_DELETE, 0 },  // the room behind the first billboard
 };
