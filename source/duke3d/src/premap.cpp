@@ -656,6 +656,15 @@ void P_MoveToRandomSpawnPoint(int playerNum)
 
     p.opos = p.pos = g_playerSpawnPoints[i].xyz;
 
+    // Somebody stands there: start at his height, so as not to land on his head.
+    for (int TRAVERSE_CONNECT(j))
+    {
+        auto const &op = *g_player[j].ps;
+
+        if (j != playerNum && op.dead_flag == 0 && klabs(op.pos.x - p.pos.x) < 512 && klabs(op.pos.y - p.pos.y) < 512)
+            p.opos.z = p.pos.z = op.pos.z;
+    }
+
     p.bobpos     = p.pos.xy;
     p.cursectnum = g_playerSpawnPoints[i].sect;
     p.q16ang     = fix16_from_int(g_playerSpawnPoints[i].ang);
@@ -974,7 +983,7 @@ static void P_PrepForNewLevel(int playerNum, int gameMode)
     ud.pause_on     = 0;
 
     if (((gameMode & MODE_EOL) != MODE_EOL && numplayers < 2 && !g_netServer)
-        || (!(g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && numplayers > 1))
+        || (!(g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && (numplayers > 1 || ud.multimode > 1)))
     {
         P_ResetWeapons(playerNum);
         P_ResetInventory(playerNum);
@@ -1617,10 +1626,28 @@ static void G_CollectSpawnPoints(int gameMode)
 static void G_ResetAllPlayers(void)
 {
     uint8_t aimmode[MAXPLAYERS], autoaim[MAXPLAYERS], wswitch[MAXPLAYERS];
+    int32_t health[MAXPLAYERS];
     DukeStatus_t tsbar[MAXPLAYERS];
+
+    // Co-op: what each player had goes with him to the next level.
+    bool const multiplayer = g_netServer || ud.multimode > 1;
+    bool const keepStatus  = multiplayer && (g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && ud.last_level >= 0;
 
     if (g_player[0].ps->cursectnum >= 0)  // < 0 may happen if we start a map in void space (e.g. testing it)
     {
+        // A map with fewer starts than local players: the others start where player 1 does.
+        if (g_fakeMultiMode)
+        {
+            int starts = 1;
+
+            for (int i = headspritestat[STAT_PLAYER]; i >= 0; i = nextspritestat[i])
+                starts++;
+
+            for (; starts < ud.multimode; starts++)
+                A_InsertSprite(g_player[0].ps->cursectnum,g_player[0].ps->pos.x,g_player[0].ps->pos.y,g_player[0].ps->pos.z,
+                               APLAYER,0,0,0,fix16_to_int(g_player[0].ps->q16ang),0,0,0,STAT_PLAYER);
+        }
+
         A_InsertSprite(g_player[0].ps->cursectnum,g_player[0].ps->pos.x,g_player[0].ps->pos.y,g_player[0].ps->pos.z,
                        APLAYER,0,0,0,fix16_to_int(g_player[0].ps->q16ang),0,0,0,10);
     }
@@ -1635,8 +1662,10 @@ static void G_ResetAllPlayers(void)
             autoaim[i] = p.auto_aim;
             wswitch[i] = p.weaponswitch;
 
-            if ((g_netServer || ud.multimode > 1) && (g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && ud.last_level >= 0)
+            if (keepStatus)
             {
+                health[i] = (p.dead_flag == 0) ? p.last_extra : 0;
+
                 for (int j = 0; j < MAX_WEAPONS; j++)
                     tsbar[i].ammo_amount[j] = p.ammo_amount[j];
 
@@ -1670,7 +1699,10 @@ static void G_ResetAllPlayers(void)
             p.auto_aim     = autoaim[i];
             p.weaponswitch = wswitch[i];
 
-            if ((g_netServer || ud.multimode > 1) && (g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && ud.last_level >= 0)
+            if (multiplayer)
+                p.last_extra = keepStatus ? health[i] : 0;  // 0: G_CollectSpawnPoints gives full health
+
+            if (keepStatus)
             {
                 for (int j = 0; j < MAX_WEAPONS; j++)
                     p.ammo_amount[j] = tsbar[i].ammo_amount[j];
@@ -1679,6 +1711,18 @@ static void G_ResetAllPlayers(void)
                 p.curr_weapon = tsbar[i].curr_weapon;
                 p.inven_icon  = tsbar[i].inven_icon;
                 Bmemcpy(p.inv_amount, tsbar[i].inv_amount, sizeof(tsbar[i].inv_amount));
+
+                // His own weapon, not player 1's, decides these (as in P_PrepForNewLevel).
+                if (PWEAPON(i, p.curr_weapon, WorksLike) == HANDREMOTE_WEAPON)
+                {
+                    p.ammo_amount[HANDBOMB_WEAPON]++;
+                    p.curr_weapon = HANDBOMB_WEAPON;
+                }
+
+                p.kickback_pic = ((PWEAPON(i, p.curr_weapon, WorksLike) == PISTOL_WEAPON)
+                                  && (PWEAPON(i, p.curr_weapon, Reload) > PWEAPON(i, p.curr_weapon, TotalTime)))
+                                 ? PWEAPON(i, p.curr_weapon, TotalTime)
+                                 : 0;
             }
         }
     }
