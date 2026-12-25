@@ -4121,7 +4121,7 @@ void DukeMatch_DrawScoreboard(void)
 //////////////////////////////////////////////////////////////////////////////
 
 // A map as in E3L9, or its number (episode * MAXLEVELS + level, both from 0); -1: not a map.
-static int32_t DukeMatch_ParseLevel(char const *const text)
+int32_t DukeMatch_ParseLevel(char const *const text)
 {
     int32_t volume = 0, level = 0;
     if ((text[0] == 'e' || text[0] == 'E') && (Bsscanf(text + 1, "%dL%d", &volume, &level) == 2 || Bsscanf(text + 1, "%dl%d", &volume, &level) == 2)

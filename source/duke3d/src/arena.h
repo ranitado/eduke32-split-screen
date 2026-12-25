@@ -29,5 +29,6 @@ void    Arena_ApplyBoardPatch(void);          // G_EnterLevel: after the board i
 void    Arena_Reset(void);                    // no patch
 int32_t Arena_Active(void);                   // a patch was applied to the current board
 int32_t Arena_SectorAllowed(int32_t sectNum); // not in a part of the map the patch closed
+int32_t Arena_OriginalBoard(int32_t level);   // the level's file is the Atomic Edition's board (an add-on may have its own)
 
 #endif

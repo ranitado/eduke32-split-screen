@@ -178,6 +178,32 @@ static void Arena_CommonChanges(void)
     }
 }
 
+int32_t Arena_OriginalBoard(int32_t const level)
+{
+    for (ArenaPatch const &p : s_arenaPatches)
+    {
+        if (p.level != level)
+            continue;
+
+        buildvfs_kfd const file = kopen4loadfrommod(g_mapInfo[level].filename, 0);
+        if (file == buildvfs_kfd_invalid)
+            return 0;
+
+        // A version 7 board: version, start position, angle and sector (20 bytes), sectors of 40 bytes, walls.
+        int16_t sectorCount = 0, wallCount = 0;
+        klseek(file, 20, SEEK_SET);
+        kread(file, &sectorCount, 2);
+        sectorCount = B_LITTLE16(sectorCount);
+        klseek(file, 22 + sectorCount * 40, SEEK_SET);
+        kread(file, &wallCount, 2);
+        kclose(file);
+
+        return sectorCount == p.numSectors && B_LITTLE16(wallCount) == p.numWalls;
+    }
+
+    return 0;
+}
+
 void Arena_ApplyBoardPatch(void)
 {
     Arena_Reset();

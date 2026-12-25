@@ -95,6 +95,7 @@ void DukeMatch_DrawScoreboard(void);
 // Command line and console.
 int32_t DukeMatch_ParseCommandLineArg(char const *arg, int32_t argc, char const *const *argv, int32_t *index);
 int32_t DukeMatch_ConsumeCommandLineStart(void);
+int32_t DukeMatch_ParseLevel(char const *text);  // a map as in E3L9, or its number; -1: not a map
 void DukeMatch_RegisterOsdCommands(void);
 void DukeMatch_MainLoopUpdate(void);
 int32_t DukeMatch_ViewPlayer(void);
