@@ -1394,6 +1394,8 @@ void G_DisplayRest(int32_t smoothratio)
 
     auto const pp = g_player[screenpeek].ps;
     bool const haveSplitScreen = G_HaveSplitScreen() != 0;
+    // Survival, one player: down, the camera is outside them, and shows no HUD of their own.
+    bool const survivalAway = g_survivalMode && (Survival_PlayerParked(screenpeek) || Survival_DownCamera(screenpeek));
 #ifdef SPLITSCREEN_MOD_HACKS
     bool const legacySharedSplitTint = !haveSplitScreen;
     auto const pp2View = legacySharedSplitTint ? G_GetSplitScreenPlayer(1) : -1;
@@ -1539,7 +1541,7 @@ void G_DisplayRest(int32_t smoothratio)
     {
         if (ud.overhead_on != 2)
         {
-            if (!haveSplitScreen)
+            if (!haveSplitScreen && !survivalAway)
             {
                 if (pp->newowner >= 0)
                     G_DrawCameraText(pp->newowner);
@@ -1638,9 +1640,9 @@ void G_DisplayRest(int32_t smoothratio)
     }
     else
     {
-        if (pp->invdisptime > 0) G_DrawInventory(pp);
+        if (pp->invdisptime > 0 && !survivalAway) G_DrawInventory(pp);
 
-        if (VM_OnEvent(EVENT_DISPLAYSBAR, g_player[screenpeek].ps->i, screenpeek) == 0)
+        if (!survivalAway && VM_OnEvent(EVENT_DISPLAYSBAR, g_player[screenpeek].ps->i, screenpeek) == 0)
         {
             if (ud.config.SplitScreenHudStyle == HUD_STYLE_SPLITSCREEN)
             {

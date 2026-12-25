@@ -1123,6 +1123,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     g_visibility = (playerVis <= 0) ? 0 : (int32_t)(playerVis * visibilityScale);
 
     CAMERA(sect) = pPlayer->cursectnum;
+    int downCamera = 0;  // Survival: a down player's camera on this Duke
 
     G_DoInterpolations(smoothRatio);
     G_AnimateCamSprite(smoothRatio);
@@ -1281,7 +1282,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     #ifdef USE_OPENGL
             else if (videoGetRenderMode() >= REND_POLYMOST)
             {
-                if (ud.screen_tilting
+                if (ud.screen_tilting && !(g_survivalMode && Survival_DownCamera(playerNum))
     #ifdef SPLITSCREEN_MOD_HACKS
                     && !g_fakeMultiMode
     #endif
@@ -1329,7 +1330,10 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
                 CAMERA(pos.z) += zAdd;
             }
 
-            if (pPlayer->over_shoulder_on)
+            if (g_survivalMode)
+                downCamera = Survival_CameraPlace(playerNum, smoothRatio, &CAMERA(pos), &CAMERA(sect), &CAMERA(q16ang), &CAMERA(q16horiz));
+
+            if (pPlayer->over_shoulder_on && !downCamera)
             {
                 CAMERA(pos.z) -= 3072;
 
@@ -1367,7 +1371,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
         if (sprite[pPlayer->i].pal == 1)
             CAMERA(pos.z) -= ZOFFSET7;
 
-        if (pPlayer->newowner < 0 && pPlayer->spritebridge == 0)
+        if (pPlayer->newowner < 0 && pPlayer->spritebridge == 0 && !downCamera)
         {
             // NOTE: when shrunk, p->pos.z can be below the floor.  This puts the
             // camera into the sector again then.
@@ -1452,6 +1456,8 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 #endif
             renderDrawMasks();
 #endif
+            if (g_survivalMode)
+                Survival_ViewDrawn(CAMERA(pos), CAMERA(q16ang), CAMERA(q16horiz), smoothRatio);
         }
 
         if (g_screenCapture)
@@ -1590,7 +1596,9 @@ static bool G_DrawSplitScreenRooms(int32_t const smoothRatio)
         videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
         screenpeek = roomsPlayer;
         g_splitScreenFovOffset = G_GetSplitScreenFovOffset(playerCount, viewIndex);
+        g_survivalViewer = playerNum;
         G_DrawRooms(roomsPlayer, smoothRatio);
+        g_survivalViewer = -1;
         g_splitScreenFovOffset = 0;
 
         if (playerNum == myconnectindex || (!primaryCameraSaved && viewIndex == 0))
@@ -4108,6 +4116,12 @@ static inline void G_DoEventAnimSprites(int tspriteNum)
     spriteext[tsprOwner].tspr = NULL;
 }
 
+// Seen from behind (F7, or a down player's camera in Survival).
+static inline int G_ThirdPersonView(int const playerNum)
+{
+    return g_player[playerNum].ps->over_shoulder_on > 0 || Survival_CameraDuke(playerNum);
+}
+
 void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura, int32_t smoothratio)
 {
     MICROPROFILE_SCOPEI("Game", EDUKE32_FUNCTION, MP_YELLOWGREEN);
@@ -4295,6 +4309,9 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             t->z -= mulscale16(65536-smoothratio,pSprite->z-actor[i].bpos.z);
         }
 
+        if (g_survivalMode && Survival_LifeSymbolTSprite(t, i, oura))  // the extra life's "+1": placed for this view
+            continue;
+
         const int32_t sect = pSprite->sectnum;
 
         curframe = AC_CURFRAME(actor[i].t_data);
@@ -4354,7 +4371,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             {
                 int const playerNum = P_Get(pSprite->owner);
 
-                if (display_mirror == 0 && playerNum == screenpeek && g_player[playerNum].ps->over_shoulder_on == 0)
+                if (display_mirror == 0 && playerNum == screenpeek && !G_ThirdPersonView(playerNum))
                     t->xrepeat = 0;
                 else
                 {
@@ -4456,7 +4473,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
             if (t->pal == 1)
                 t->z -= ZOFFSET7;
 
-            if (g_player[playerNum].ps->over_shoulder_on > 0 && g_player[playerNum].ps->newowner < 0)
+            if (G_ThirdPersonView(playerNum) && g_player[playerNum].ps->newowner < 0)
             {
                 t->ang = fix16_to_int(
                 g_player[playerNum].ps->q16ang
@@ -4484,7 +4501,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
                     targetang = clamp(targetang, -128, 128);
                     t->ang += targetang;
                 }
-                else if (!display_mirror)
+                else if (!display_mirror && Survival_CameraDuke(playerNum) != 1)
                     t->cstat |= 2;
             }
 
@@ -4567,7 +4584,7 @@ void G_DoSpriteAnimations(int32_t ourx, int32_t oury, int32_t ourz, int32_t oura
 #endif
             if (ud.camerasprite == -1 && g_player[playerNum].ps->newowner == -1)
             {
-                if (pSprite->owner >= 0 && display_mirror == 0 && g_player[playerNum].ps->over_shoulder_on == 0)
+                if (pSprite->owner >= 0 && display_mirror == 0 && !G_ThirdPersonView(playerNum))
                 {
                     if ((!g_netServer && ud.multimode < 2) || ((g_netServer || ud.multimode > 1) && playerNum == screenpeek))
                     {

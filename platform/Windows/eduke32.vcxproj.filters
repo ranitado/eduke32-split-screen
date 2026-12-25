@@ -275,6 +275,9 @@
     <ClCompile Include="..\..\source\duke3d\src\survival.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\survival_camera.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\source\duke3d\src\survival_hud.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

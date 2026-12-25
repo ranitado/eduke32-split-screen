@@ -42,6 +42,7 @@ typedef struct
 extern SurvivalOptions_t g_survivalOptions;
 extern int32_t g_survivalMode;   // 1 while a Survival game runs
 extern int32_t g_survivalLog;    // sv_log: 1 = wave events and periodic status, 2 = also enemy steering
+extern int32_t g_survivalViewer; // whose view G_DrawRooms draws (-1: the only one's)
 extern int32_t g_survivalSpeed;  // sv_speed: game tics per frame (soak tests)
 
 // Starting and leaving.
@@ -85,6 +86,12 @@ int32_t Survival_HoldDoor(int32_t sectNum);                                     
 int32_t Survival_WatchedPlayer(int32_t playerNum);                                // a dead player's view: this team mate's
 int32_t Survival_DownCamera(int32_t playerNum);                                   // 1 behind, 2 cinematic, 0 first person
 void Survival_DownCameraTurn(int32_t playerNum, int32_t smoothRatio, int32_t *yaw, int32_t *tilt);  // the camera behind, as the right stick turned it
+int32_t Survival_CameraPlace(int32_t target, int32_t smoothRatio, vec3_t *pos, int16_t *sect, fix16_t *ang, fix16_t *horiz);  // G_DrawRooms: 1 = placed
+int32_t Survival_CameraDuke(int32_t playerNum);                                   // G_DoSpriteAnimations: that camera is on this Duke (1 solid, 2 see-through)
+void Survival_ViewDrawn(vec3_t const &pos, fix16_t ang, fix16_t horiz, int32_t smoothRatio);  // G_DrawRooms: the view just drawn, for the marks
+int32_t Survival_ViewPoint(int32_t playerNum, float x, float y, float z, float *out);  // a point in the view just drawn
+int32_t Survival_ViewSmoothRatio(int32_t playerNum);                              // -1: no view drawn
+void Survival_ViewDone(int32_t playerNum);
 int32_t Survival_DownCameraTestShot(int32_t playerNum);                           // sv_camshot: the cinematic camera's only kind of shot (0 any)
 void Survival_TeamKill(int32_t killer, int32_t victim);                           // a player killed a team mate
 int32_t Survival_RespawnBesideTeam(int32_t playerNum, vec3_t *pos, int16_t *sect, int32_t *ang);  // P_MoveToRandomSpawnPoint: between waves

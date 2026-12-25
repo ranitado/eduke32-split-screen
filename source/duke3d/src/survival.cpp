@@ -8715,8 +8715,8 @@ static void Sv_PlaceExtraLife(void)
         return;
     s_extraLifeSprite = spriteNum;
     S_PlaySound(s_soundSpawn);  // heard everywhere, no hint where: it is marked only once in sight
-    OSD_Printf("SV: extra life placed in sector %d, %d m from the nearest player\n", (int32_t)c.sect,
-               Sv_NearestPathCost(SV_CLASS_WALK, c.sect, { c.x, c.y }, nullptr) / SV_METER);
+    SVLOG(1, "extra life placed in sector %d (%d %d), %d m from the nearest player\n", (int32_t)c.sect, c.x, c.y,
+          Sv_NearestPathCost(SV_CLASS_WALK, c.sect, { c.x, c.y }, nullptr) / SV_METER);
 }
 
 static void Sv_ExtraLifeTaken(int32_t const playerNum)
