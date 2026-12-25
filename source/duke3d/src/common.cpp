@@ -24,6 +24,7 @@ struct grpfile_t const *g_selectedGrp;
 
 int32_t g_gameType = GAMEFLAG_DUKE;
 int     g_addonNum = 0;
+int     g_missingAddonNum = 0;
 
 // g_gameNamePtr can point to one of: grpfiles[].name (string literal), string
 // literal, malloc'd block (XXX: possible leak)
@@ -666,6 +667,13 @@ static int32_t G_FileExistsInSearchPath(char const * const filename)
     return 1;
 }
 
+static void G_AddonNotFound(void)
+{
+    LOG_F(WARNING, "Add-on %d: its game data was not found, starting the main game.", g_addonNum);
+    g_missingAddonNum = g_addonNum;
+    g_addonNum = ADDON_NONE;
+}
+
 static void G_LoadAddon(void)
 {
 #ifndef EDUKE32_STANDALONE
@@ -728,6 +736,7 @@ static void G_LoadAddon(void)
         if (needsCompanion && !hasCompanion)
         {
             LOG_F(WARNING, "Duke Caribbean requires VACATION.PRG or VACATION.CON with this VACATION.GRP.");
+            G_AddonNotFound();
             return;
         }
     }
@@ -761,8 +770,10 @@ static void G_LoadAddon(void)
             if (fallbackScriptName != nullptr && g_scriptNamePtr == nullptr)
                 g_scriptNamePtr = dup_filename(fallbackScriptName);
 
-            break;
+            return;
         }
+
+        G_AddonNotFound();
     }
 #endif
 }

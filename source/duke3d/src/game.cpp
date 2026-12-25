@@ -7605,7 +7605,14 @@ MAIN_LOOP_RESTART:
 
     Menu_Change(MENU_MAIN);
 
-    if (g_splitScreenResumeLoadPath[0] != '\0')
+    if (g_missingAddonNum != ADDON_NONE && ud.warp_on == 0)
+    {
+        Menu_ShowMissingAddon(g_missingAddonNum);
+        g_missingAddonNum = ADDON_NONE;
+        g_splitScreenResumeNewGame = 0;
+        g_splitScreenResumeLoadPath[0] = '\0';
+    }
+    else if (g_splitScreenResumeLoadPath[0] != '\0')
     {
         savebrief_t sv;
         Bstrncpyz(sv.path, g_splitScreenResumeLoadPath, sizeof(sv.path));
