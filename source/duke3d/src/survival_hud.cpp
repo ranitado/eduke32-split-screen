@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
 
 // What Survival draws: over each player's view, the wave, enemies and lives, its messages, the kill
 // streak and the marks on enemies, team mates and the extra life; and the results at the end. All in
-// screen pixels, from the view's own rectangle.
+// screen pixels, from the view's own rectangle. The marks on team mates also in the co-op campaign.
 
 #include "duke3d.h"
 #include "colmatch.h"
@@ -186,14 +186,31 @@ static int32_t Hud_AllyInPlainView(SvView_t const &v, int32_t const viewer, int3
     int32_t const dist = FindDistance2D(aps->pos.x + shift.x - vps->pos.x, aps->pos.y + shift.y - vps->pos.y);
     if (dist >= 40 * HUD_METRE || (unsigned)vps->cursectnum >= (unsigned)numsectors || (unsigned)aps->cursectnum >= (unsigned)numsectors)
         return 0;
-    int32_t const chestZ = aps->pos.z + (16 << 8);
-    float c[3];
-    if (dist > 2 * HUD_METRE
-        && Survival_ViewPoint(viewer, (float)(aps->pos.x + shift.x), (float)(aps->pos.y + shift.y), (float)(chestZ + shift.z), c)
-        && (c[2] <= 1.f || c[0] < v.x * c[2] || c[0] > (v.x + v.w) * c[2] || c[1] < v.y * c[2] || c[1] > (v.y + v.h) * c[2]))
-        return 0;
-    return cansee(vps->pos.x, vps->pos.y, vps->pos.z, vps->cursectnum, aps->pos.x, aps->pos.y, aps->pos.z, aps->cursectnum)
-           || cansee(vps->pos.x, vps->pos.y, vps->pos.z, vps->cursectnum, aps->pos.x, aps->pos.y, chestZ, aps->cursectnum);
+    auto inView = [&](int32_t const z) {
+        float c[3];
+        if (dist > 2 * HUD_METRE
+            && Survival_ViewPoint(viewer, (float)(aps->pos.x + shift.x), (float)(aps->pos.y + shift.y), (float)(z + shift.z), c)
+            && (c[2] <= 1.f || c[0] < v.x * c[2] || c[0] > (v.x + v.w) * c[2] || c[1] < v.y * c[2] || c[1] > (v.y + v.h) * c[2]))
+            return 0;
+        return cansee(vps->pos.x, vps->pos.y, vps->pos.z, vps->cursectnum, aps->pos.x, aps->pos.y, z, aps->cursectnum);
+    };
+    return inView(aps->pos.z) || inView(aps->pos.z + (16 << 8));  // (close by in a low view, their chest is under it)
+}
+
+// The co-op campaign: both alive and on the same side of a water surface (no mark rather than a wrong one).
+static int32_t Hud_CoopAllyMarked(int32_t const viewer, int32_t const ally)
+{
+    int32_t under[2];
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        auto const ps = g_player[i ? ally : viewer].ps;
+        auto const &s = sprite[ps->i];
+        if (s.extra <= 0 || ps->dead_flag || s.statnum == MAXSTATUS || (s.cstat & CSTAT_SPRITE_INVISIBLE)
+            || (unsigned)s.sectnum >= (unsigned)numsectors)
+            return 0;
+        under[i] = sector[s.sectnum].lotag == ST_2_UNDERWATER;
+    }
+    return under[0] == under[1];
 }
 
 static int32_t Hud_AllyMarkers(SvView_t const &v, int32_t const viewer, SurvivalMarker_t *const markers, int32_t const maxMarkers)
@@ -208,7 +225,8 @@ static int32_t Hud_AllyMarkers(SvView_t const &v, int32_t const viewer, Survival
         auto &st = s_allySight[viewer][q];
         auto const aps = g_player[q].ps;
         vec3_t shift = { 0, 0, 0 };
-        if (aps == nullptr || vps->newowner >= 0 || !Survival_AllyMarkSpot(viewer, q, &shift))
+        if (aps == nullptr || vps->newowner >= 0
+            || !(g_survivalMode ? Survival_AllyMarkSpot(viewer, q, &shift) : Hud_CoopAllyMarked(viewer, q)))
         {
             st = {};
             continue;
@@ -252,7 +270,7 @@ struct SvBox_t
 // metres beside it. Enemies yellow-orange; the extra life green, only on the view, never a chevron.
 // Team mates come last and give way to the rest: a smaller, steady, soft blue pointer or single
 // chevron with "P2", left out where it would cover another mark.
-// avoid: the corner block and the centre message, kept clear of the labels.
+// avoid: the corner block and the centre message, kept clear of the labels (the co-op campaign: neither).
 static void Hud_Marks(SvView_t const &v, int32_t const playerNum, SvBox_t const *const avoid, int32_t const avoidCount)
 {
     int32_t const smoothRatio = Survival_ViewSmoothRatio(playerNum);
@@ -271,7 +289,8 @@ static void Hud_Marks(SvView_t const &v, int32_t const playerNum, SvBox_t const 
     // Chevrons keep to a band inside the view's edge, above the health and ammo.
     float const edgeL = x1 + unit * 0.08f, edgeR = x2 - unit * 0.08f, edgeT = y1 + unit * 0.1f, edgeB = y2 - unit * 0.22f;
     // ... and below the corner block (avoid[0]).
-    float const blockX = avoid[0].x - avoid[0].hw - unit * 0.06f, blockY = avoid[0].y + avoid[0].hh + unit * 0.06f;
+    float const blockX = avoidCount ? avoid[0].x - avoid[0].hw - unit * 0.06f : x2;
+    float const blockY = avoidCount ? avoid[0].y + avoid[0].hh + unit * 0.06f : y1;
 
     // A pulse about 1.6 times a second: the colour swings from yellow to orange-red, the pointer bobs
     // and the chevrons nudge outward.
@@ -610,6 +629,18 @@ void Survival_DrawHud(int32_t const playerNum, int32_t const x, int32_t const y,
         if (line2[0])
             Hud_Text(v, x + width * 0.5f, line2Y, line2H, line2, TEXT_XCENTER);
     }
+}
+
+int32_t Survival_CoopMarks(void)
+{
+    return ud.coop == 1 && !g_survivalMode && G_HaveSplitScreen();
+}
+
+void Survival_DrawCoopMarks(int32_t const playerNum, int32_t const x, int32_t const y, int32_t const width, int32_t const height)
+{
+    if (!(g_player[myconnectindex].ps->gm & MODE_MENU))
+        Hud_Marks(Hud_View(x, y, width, height), playerNum, nullptr, 0);
+    Survival_ViewDone(playerNum);
 }
 
 //////////////////////////////////////////////////////////////////////////////

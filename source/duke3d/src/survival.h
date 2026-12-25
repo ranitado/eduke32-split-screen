@@ -158,6 +158,8 @@ int32_t Survival_ResultPlayerBestStreak(int32_t playerNum);
 
 // Drawing (survival_hud.cpp).
 void Survival_DrawHud(int32_t playerNum, int32_t x, int32_t y, int32_t width, int32_t height);  // over a player's view
+int32_t Survival_CoopMarks(void);  // the co-op campaign in split screen: only the marks on team mates
+void Survival_DrawCoopMarks(int32_t playerNum, int32_t x, int32_t y, int32_t width, int32_t height);
 void Survival_ResultsScreen(void);
 
 // Command line and console.

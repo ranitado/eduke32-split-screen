@@ -9520,9 +9520,11 @@ static void Sv_StartWave(int32_t const wave)
     {
         if (entry.count == 0 || s_kinds[entry.kind].boss)
             continue;
-        int32_t const n = max<int32_t>(1, (entry.count * countScale + 50) / 100);
+        // Protector Drones came with the Plutonium Pak, the Caribbean scripts have none: two Enforcers for each.
+        int32_t const noProtector = entry.kind == SVK_PROTECTOR && !G_TileHasActor(NEWBEAST);
+        int32_t const n = max<int32_t>(1, (entry.count * (1 + noProtector) * countScale + 50) / 100);
         for (int32_t i = 0; i < n && count < SV_MAX_QUEUE; ++i)
-            kinds[count++] = entry.kind;
+            kinds[count++] = noProtector ? (uint8_t)SVK_ENFORCER : entry.kind;
     }
 
     // From Let's Rock up, a wave with bosses brings a few more of its other enemies, picked at
@@ -10005,7 +10007,7 @@ static void Sv_LogStall(void)
 static int32_t s_starting;
 static int32_t s_spawnAng[MAXPLAYERS];  // the way a respawning player faces (-1: the start's own)
 
-// A map of this game: episode 4 is the Plutonium Pak's.
+// A map of this game: episode 4 is the Plutonium Pak's, and an add-on can have its own in a map's place.
 static int32_t Sv_LevelThere(int32_t const level)
 {
     map_t const &m = g_mapInfo[level];
@@ -10015,7 +10017,7 @@ static int32_t Sv_LevelThere(int32_t const level)
     if (file == buildvfs_kfd_invalid)
         return 0;
     kclose(file);
-    return 1;
+    return g_addonNum == ADDON_NONE || Arena_OriginalBoard(level);
 }
 
 // The maps a menu can offer, one after the other (-1: no more).
@@ -12485,16 +12487,26 @@ static int32_t s_testKillDist;  // sv_testkill: enemies this close to a player d
 static int32_t s_testKillSight; // ... and those in sight this close (0: 20 m)
 int32_t        g_survivalSpeed = 1;  // -svspeed, sv_speed: game tics per frame (tests run the game faster)
 
-// "2,193,1,1": players, map, difficulty, first wave. What is left out stays as it is.
+static void Sv_SetOption(int32_t const index, char const *const text)
+{
+    switch (index)
+    {
+        case 0: g_survivalOptions.players    = Batol(text); break;
+        case 1: g_survivalOptions.level      = DukeMatch_ParseLevel(text); break;
+        case 2: g_survivalOptions.difficulty = Batol(text); break;
+        case 3: g_survivalOptions.startWave  = Batol(text); break;
+    }
+}
+
+// "2,E4L2,1,1": players, map (or its number), difficulty, first wave. What is left out stays as it is.
 static void Sv_ReadOptions(char const *p)
 {
-    int32_t *const values[] = { &g_survivalOptions.players, &g_survivalOptions.level, &g_survivalOptions.difficulty, &g_survivalOptions.startWave };
-    for (int32_t *const value : values)
+    for (int32_t i = 0; i < 4; ++i)
     {
         if (!*p)
             break;
         if (*p != ',')
-            *value = Batol(p);
+            Sv_SetOption(i, p);
         while (*p && *p != ',')
             ++p;
         if (*p == ',')
@@ -12502,7 +12514,7 @@ static void Sv_ReadOptions(char const *p)
     }
 }
 
-// -survival [players,map,difficulty[,wave]]  start a Survival game (1-4; episode * 64 + level from 0; 0-3; 1-10)
+// -survival [players,map,difficulty[,wave]]  start a Survival game (1-4; E4L2 or episode * 64 + level from 0; 0-3; 1-10)
 // -svlog [level]                             wave events and status every 10 s (2: every enemy)
 // -svseed n                                  the same spawns every run (tests)
 // -svspeed n                                 n game tics per frame: a faster game for soak tests
@@ -12626,9 +12638,8 @@ static int osdcmd_sv_status(osdcmdptr_t UNUSED(parm))
 
 static int osdcmd_sv_start(osdcmdptr_t parm)
 {
-    int32_t *const values[] = { &g_survivalOptions.players, &g_survivalOptions.level, &g_survivalOptions.difficulty, &g_survivalOptions.startWave };
-    for (int32_t i = 0; i < parm->numparms && i < (int32_t)ARRAY_SIZE(values); ++i)
-        *values[i] = Batol(parm->parms[i]);
+    for (int32_t i = 0; i < parm->numparms; ++i)
+        Sv_SetOption(i, parm->parms[i]);
     Survival_StartGame();
     return OSDCMD_OK;
 }
@@ -13824,7 +13835,7 @@ static int osdcmd_sv_dumpnav(osdcmdptr_t parm)
 void Survival_RegisterOsdCommands(void)
 {
     OSD_RegisterFunction("sv_status", "sv_status: prints the Survival wave and enemy states", osdcmd_sv_status);
-    OSD_RegisterFunction("sv_start", "sv_start [players] [map: (episode - 1) * 64 + level - 1] [difficulty 0-3] [wave]: starts a Survival game", osdcmd_sv_start);
+    OSD_RegisterFunction("sv_start", "sv_start [players] [map: E4L2 or (episode - 1) * 64 + level - 1] [difficulty 0-3] [wave]: starts a Survival game", osdcmd_sv_start);
     OSD_RegisterFunction("sv_log", "sv_log [level]: Survival log level", osdcmd_sv_log);
     if (!g_testMode)
         return;

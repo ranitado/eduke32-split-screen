@@ -465,6 +465,41 @@ static void CONFIG_NormalizeSplitScreenInputs(void)
     }
 }
 
+// The Duke Match and Survival screens' options. The menu checks the values, and takes its first map for -1.
+typedef struct
+{
+    char const *section, *key;
+    int32_t *   value;
+    int32_t     defaultValue;
+    int32_t     perAddon;  // the main game and each add-on have their own
+} modeoption_t;
+
+static modeoption_t const s_modeOptions[] = {
+    { "Duke Match", "Map",          &ud.config.DukeMatchMap,         -1, 1 },
+    { "Duke Match", "Players",      &ud.config.DukeMatchPlayers,      1, 0 },
+    { "Duke Match", "Bots",         &ud.config.DukeMatchBots,         3, 0 },
+    { "Duke Match", "BotSkill",     &ud.config.DukeMatchBotSkill,     1, 0 },
+    { "Duke Match", "Type",         &ud.config.DukeMatchType,         0, 0 },
+    { "Duke Match", "TimeLimit",    &ud.config.DukeMatchTimeLimit,   10, 0 },
+    { "Duke Match", "FragLimit",    &ud.config.DukeMatchFragLimit,   20, 0 },
+    { "Duke Match", "Lives",        &ud.config.DukeMatchLives,        3, 0 },
+    { "Survival",   "Map",          &ud.config.SurvivalMap,          -1, 1 },
+    { "Survival",   "Players",      &ud.config.SurvivalPlayers,       1, 0 },
+    { "Survival",   "Difficulty",   &ud.config.SurvivalDifficulty,    1, 0 },
+    { "Survival",   "FriendlyFire", &ud.config.SurvivalFriendlyFire,  0, 0 },
+};
+
+static char const *CONFIG_ModeOptionKey(modeoption_t const &option)
+{
+    static char key[32];
+
+    if (!option.perAddon || g_addonNum == ADDON_NONE)
+        return option.key;
+
+    Bsnprintf(key, sizeof(key), "%sAddon%d", option.key, g_addonNum);
+    return key;
+}
+
 void CONFIG_SetDefaults(void)
 {
     ud.config.scripthandle = -1;
@@ -552,6 +587,8 @@ void CONFIG_SetDefaults(void)
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     ud.config.SplitScreenHudStyle = HUD_STYLE_SPLITSCREEN;
     ud.config.SplitScreenTwoPlayerLayout = 0;
+    for (auto const &option : s_modeOptions)
+        *option.value = option.defaultValue;
     CONFIG_SetDefaultSplitScreenInputs();
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERPROFILES; ++i)
     {
@@ -1564,6 +1601,8 @@ int CONFIG_ReadSetup(void)
     ud.config.SplitScreenHudStyle = clamp(ud.config.SplitScreenHudStyle, 0, HUD_STYLE_COUNT - 1);
     SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", &ud.config.SplitScreenTwoPlayerLayout);
     ud.config.SplitScreenTwoPlayerLayout = ud.config.SplitScreenTwoPlayerLayout != 0;
+    for (auto const &option : s_modeOptions)
+        SCRIPT_GetNumber(ud.config.scripthandle, option.section, CONFIG_ModeOptionKey(option), option.value);
 
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseJoystick", &ud.setup.usejoystick);
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseMouse", &ud.setup.usemouse);
@@ -1823,6 +1862,8 @@ void CONFIG_WriteSetup(uint32_t flags)
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "PerPlayerPickups", ud.m_weaponsharing, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "HudStyle", ud.config.SplitScreenHudStyle, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", ud.config.SplitScreenTwoPlayerLayout, FALSE, FALSE);
+    for (auto const &option : s_modeOptions)
+        SCRIPT_PutNumber(ud.config.scripthandle, option.section, CONFIG_ModeOptionKey(option), *option.value, FALSE, FALSE);
 
     if (ud.setup.usemouse)
     {
