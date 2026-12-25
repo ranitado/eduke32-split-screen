@@ -6861,7 +6861,8 @@ static int G_EndOfLevel(void)
             {
                 if (wasEndOfGame && G_HaveSplitScreen())
                 {
-                    if (!G_AdvanceToNextEpisodeFirstLevel())
+                    // (an add-on is a single campaign: the episodes after its own are the main game's)
+                    if (g_addonNum != ADDON_NONE || !G_AdvanceToNextEpisodeFirstLevel())
                     {
                         p.gm = 0;
                         Menu_Open(myconnectindex);
