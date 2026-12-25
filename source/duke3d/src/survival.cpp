@@ -12416,7 +12416,7 @@ void Survival_ResultPrompts(char *const again, char *const menu, int32_t const s
 int32_t Survival_ResultChoice(void)
 {
     // Enter or A only: I_AdvanceTrigger() takes Space too, which is Jump in a game.
-    int32_t const choice = I_AdvanceTrigger() ? 1 : (I_ReturnTrigger() || I_EscapeTrigger()) ? 2 : 0;
+    int32_t const choice = I_TextSubmit() ? 1 : (I_ReturnTrigger() || I_EscapeTrigger()) ? 2 : 0;
     s_playAgain = choice == 1;
     return choice;
 }

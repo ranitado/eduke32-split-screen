@@ -33,6 +33,7 @@ extern void I_ClearLast(void);
 // General = Advance + Return = Skipping screens
 // Escape = Opening the menu in-game (should not be any gamefuncs)
 
+extern int32_t I_TextSubmit(void);  // I_AdvanceTrigger() without Space
 extern int32_t I_AdvanceTrigger(void);
 extern int32_t I_GeneralTrigger(void);
 extern int32_t I_ReturnTrigger(void);
