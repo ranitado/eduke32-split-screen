@@ -2878,10 +2878,11 @@ CHECKINV1:
         // a bit inconsistent in checking "j".
 
         // A weapon asked for during a shot or reload comes as it ends, even with fire held (P_CheckWeapon).
-        // Bombs keep their own order. More presses go on from the weapon asked for.
+        // Bombs keep their own order, and so do mods that choose the weapon themselves: their event never ran
+        // during a shot. More presses go on from the weapon asked for.
         int const  worksLike  = PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike);
-        bool const duringShot = pPlayer->kickback_pic > 0 && G_IsLiveLocalGame() && worksLike != HANDBOMB_WEAPON
-                                && worksLike != HANDREMOTE_WEAPON && worksLike != TRIPBOMB_WEAPON;
+        bool const duringShot = pPlayer->kickback_pic > 0 && G_IsLiveLocalGame() && !VM_HaveEvent(EVENT_SELECTWEAPON)
+                                && worksLike != HANDBOMB_WEAPON && worksLike != HANDREMOTE_WEAPON && worksLike != TRIPBOMB_WEAPON;
         int const  fromWeapon = pPlayer->wantweaponfire >= 0 ? pPlayer->wantweaponfire : pPlayer->curr_weapon;
         int const  subweapon  = pPlayer->subweapon;
 
