@@ -2209,13 +2209,13 @@ static int32_t Menu_RelaunchWithAddon(int32_t const addonNum, char const * const
     if (GetModuleFileNameA(nullptr, exePath, ARRAY_SIZE(exePath)) == 0)
         return 0;
 
-    char commandLine[BMAX_PATH * 2 + 256];
+    char commandLine[BMAX_PATH * 6 + 256];
     if (addonNum > ADDON_NONE)
-        Bsnprintf(commandLine, sizeof(commandLine), "\"%s\" -noinstancechecking -addon %d%s%s", exePath, addonNum,
+        Bsnprintf(commandLine, sizeof(commandLine), "\"%s\" -noinstancechecking%s -addon %d%s%s", exePath, g_parametersForRelaunch, addonNum,
                   extraArgs != nullptr && extraArgs[0] != '\0' ? " " : "",
                   extraArgs != nullptr ? extraArgs : "");
     else
-        Bsnprintf(commandLine, sizeof(commandLine), "\"%s\" -noinstancechecking%s%s", exePath,
+        Bsnprintf(commandLine, sizeof(commandLine), "\"%s\" -noinstancechecking%s%s%s", exePath, g_parametersForRelaunch,
                   extraArgs != nullptr && extraArgs[0] != '\0' ? " " : "",
                   extraArgs != nullptr ? extraArgs : "");
 
