@@ -39,6 +39,9 @@ static constexpr int32_t MAX_LOCAL_SPLITSCREEN_PLAYERS = 4;
 static int32_t g_splitScreenConfiguredPlayerCount = 0;
 static int32_t g_splitScreenActivePlayerCount = 0;
 static int32_t g_splitScreenActivePlayers[MAX_LOCAL_SPLITSCREEN_PLAYERS] = { 0, 1, 2, 3 };
+// The input a player goes back to: not the active one while they have the keyboard because their pad is off,
+// or while somebody else's choice passes over their pad in the Player Input menu.
+static int32_t g_splitScreenOwnInput[MAX_LOCAL_SPLITSCREEN_PLAYERS] = { SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE };
 
 static int32_t G_GetRequestedFakeMultiplayerCount(void)
 {
@@ -123,6 +126,7 @@ static char const *G_GetSplitScreenInputName(int32_t const input)
 
 static void G_SetActiveInput(int32_t const playerNum, int32_t const input, char const *const reason)
 {
+    g_splitScreenOwnInput[playerNum] = input;
     if (g_splitScreenActiveInput[playerNum] == input)
         return;
 
@@ -137,17 +141,31 @@ static int32_t G_FindChosenInput(int32_t const playerNum)
     return G_IsInputUsedByActivePlayer(input, playerNum) ? SPLITSCREEN_INPUT_NONE : input;
 }
 
-// Auto: a free pad, else the keyboard, if there is one.
-static int32_t G_FindFreeInput(int32_t const playerNum)
+static bool G_InputWorks(int32_t const input)
 {
-    for (int32_t gamepadIndex = 0; gamepadIndex < MAXSPLITSCREENGAMEPADS; ++gamepadIndex)
-        if (G_IsSplitScreenGamepadIndexConnected(gamepadIndex) && !G_IsInputUsedByActivePlayer(SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex, playerNum))
-            return SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
+    return G_SplitScreenInputHasKeyboardMouse(input) ? I_KeyboardIsReal() != 0
+                                                     : G_IsSplitScreenGamepadIndexConnected(G_GetSplitScreenInputGamepadIndex(input)) != 0;
+}
 
-    if (I_KeyboardIsReal() && !G_IsInputUsedByActivePlayer(SPLITSCREEN_INPUT_KEYBOARD_MOUSE, playerNum))
-        return SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+static bool G_HasLentKeyboard(int32_t const playerNum)
+{
+    return G_SplitScreenInputHasKeyboardMouse(g_splitScreenActiveInput[playerNum])
+        && G_GetSplitScreenInputGamepadIndex(g_splitScreenOwnInput[playerNum]) >= 0;
+}
+
+static int32_t G_FindFreePad(int32_t const playerNum)
+{
+    for (int32_t input = SPLITSCREEN_INPUT_GAMEPAD1; input < SPLITSCREEN_INPUT_GAMEPAD1 + MAXSPLITSCREENGAMEPADS; ++input)
+        if (G_InputWorks(input) && !G_IsInputUsedByActivePlayer(input, playerNum))
+            return input;
 
     return SPLITSCREEN_INPUT_NONE;
+}
+
+static int32_t G_FindFreeKeyboard(int32_t const playerNum)
+{
+    return I_KeyboardIsReal() && !G_IsInputUsedByActivePlayer(SPLITSCREEN_INPUT_KEYBOARD_MOUSE, playerNum) ? SPLITSCREEN_INPUT_KEYBOARD_MOUSE
+                                                                                                           : SPLITSCREEN_INPUT_NONE;
 }
 
 // Name, team, colour and the rest of the player's own setup.
@@ -454,6 +472,13 @@ void G_SetActiveSplitScreenPlayerCount(int32_t const playerCount)
 
     int32_t const activePlayerCount = clamp(playerCount, 1, G_GetConfiguredSplitScreenPlayerCount());
     g_splitScreenStartedAlone = activePlayerCount == 1;
+
+    // A new game: a pad that is off isn't waited for, and a pad comes before the keyboard.
+    for (int playerNum = 1; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
+        if (ud.config.SplitScreenPlayerInput[playerNum] == SPLITSCREEN_INPUT_NONE
+            && (G_SplitScreenInputHasKeyboardMouse(g_splitScreenActiveInput[playerNum]) || !G_InputWorks(g_splitScreenActiveInput[playerNum])))
+            G_SetActiveInput(playerNum, SPLITSCREEN_INPUT_NONE, "new game");
+
     G_SetActiveSplitScreenPlayerMask((1u << activePlayerCount) - 1);
 }
 
@@ -506,27 +531,57 @@ void G_SplitScreenGameLoaded(void)
     }
 }
 
-void G_RebuildActiveInputs(void)
+void G_RebuildActiveInputs(int32_t const changedPlayer)
 {
     G_EnsureSplitScreenPlayerCountsInitialized();
 
     int32_t previousInput[MAX_LOCAL_SPLITSCREEN_PLAYERS];
-    Bmemcpy(previousInput, g_splitScreenActiveInput, sizeof(previousInput));
-
-    for (auto &input : g_splitScreenActiveInput)
-        input = SPLITSCREEN_INPUT_NONE;
-
-    for (int viewIndex = 0; viewIndex < g_splitScreenActivePlayerCount; ++viewIndex)
+    uint32_t playersWithLentKeyboard = 0;
+    for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
     {
-        int32_t const playerNum = g_splitScreenActivePlayers[viewIndex];
-        g_splitScreenActiveInput[playerNum] = G_FindChosenInput(playerNum);
+        previousInput[playerNum] = g_splitScreenActiveInput[playerNum];
+
+        if (playerNum == changedPlayer)
+            g_splitScreenOwnInput[playerNum] = SPLITSCREEN_INPUT_NONE;
+        else if (G_HasLentKeyboard(playerNum))
+            playersWithLentKeyboard |= 1u << playerNum;
+        else if (changedPlayer < 0)
+            g_splitScreenOwnInput[playerNum] = previousInput[playerNum];
+
+        g_splitScreenActiveInput[playerNum] = SPLITSCREEN_INPUT_NONE;
     }
 
-    for (int viewIndex = 0; viewIndex < g_splitScreenActivePlayerCount; ++viewIndex)
+    auto const giveInputs = [](auto const &findInput)
     {
-        int32_t const playerNum = g_splitScreenActivePlayers[viewIndex];
-        if (g_splitScreenActiveInput[playerNum] == SPLITSCREEN_INPUT_NONE)
-            g_splitScreenActiveInput[playerNum] = G_FindFreeInput(playerNum);
+        for (int viewIndex = 0; viewIndex < g_splitScreenActivePlayerCount; ++viewIndex)
+        {
+            int32_t const playerNum = g_splitScreenActivePlayers[viewIndex];
+            if (g_splitScreenActiveInput[playerNum] == SPLITSCREEN_INPUT_NONE)
+                g_splitScreenActiveInput[playerNum] = findInput(playerNum);
+        }
+    };
+    auto const findOwnInput = [](int32_t const playerNum)
+    {
+        int32_t const input = g_splitScreenOwnInput[playerNum];
+        return G_IsInputUsedByActivePlayer(input, playerNum) ? SPLITSCREEN_INPUT_NONE : input;
+    };
+
+    giveInputs(G_FindChosenInput);
+    // Auto: a player whose pad is off doesn't take the pad another one is playing with.
+    giveInputs([&](int32_t const playerNum) { return G_InputWorks(g_splitScreenOwnInput[playerNum]) ? findOwnInput(playerNum) : SPLITSCREEN_INPUT_NONE; });
+    giveInputs(G_FindFreePad);
+    giveInputs(findOwnInput);
+    giveInputs(G_FindFreeKeyboard);
+
+    for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
+    {
+        if (changedPlayer < 0 || playerNum == changedPlayer)
+            g_splitScreenOwnInput[playerNum] = g_splitScreenActiveInput[playerNum];
+
+        // The pad still is off: go on with the keyboard.
+        if ((playersWithLentKeyboard & (1u << playerNum)) && G_SplitScreenPlayerNeedsInput(playerNum)
+            && G_FindFreeKeyboard(playerNum) != SPLITSCREEN_INPUT_NONE)
+            g_splitScreenActiveInput[playerNum] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
     }
 
     for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
@@ -539,11 +594,7 @@ int32_t G_SplitScreenPlayerNeedsInput(int32_t const playerNum)
     if (!G_IsSplitScreenPlayerActive(playerNum))
         return 0;
 
-    int32_t const input = g_splitScreenActiveInput[playerNum];
-    if (G_SplitScreenInputHasKeyboardMouse(input))
-        return !I_KeyboardIsReal();
-
-    return !G_IsSplitScreenGamepadIndexConnected(G_GetSplitScreenInputGamepadIndex(input));
+    return !G_InputWorks(g_splitScreenActiveInput[playerNum]);
 }
 
 int32_t G_GetSavedSplitScreenInputOwner(int32_t const input)
@@ -557,8 +608,21 @@ int32_t G_GetSavedSplitScreenInputOwner(int32_t const input)
 
 void G_LendKeyboardToPlayer(int32_t const playerNum)
 {
-    if (G_IsSplitScreenPlayerActive(playerNum))
-        G_SetActiveInput(playerNum, SPLITSCREEN_INPUT_KEYBOARD_MOUSE, "pressed a key");
+    if (!G_IsSplitScreenPlayerActive(playerNum))
+        return;
+
+    int32_t const pad = g_splitScreenActiveInput[playerNum];
+    G_SetActiveInput(playerNum, SPLITSCREEN_INPUT_KEYBOARD_MOUSE, "pressed a key");
+    g_splitScreenOwnInput[playerNum] = pad;
+}
+
+int32_t G_GetPlayerAwaitingPad(int32_t const input)
+{
+    for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
+        if (G_HasLentKeyboard(playerNum) && G_SplitScreenInputsOverlap(input, g_splitScreenOwnInput[playerNum]))
+            return playerNum;
+
+    return -1;
 }
 
 void G_ChooseSplitScreenInput(int32_t const playerNum, int32_t const input, char const *const reason)
@@ -600,8 +664,10 @@ int32_t G_AddSplitScreenPlayer(int32_t const playerNum)
         g_splitScreenActivePlayers[viewIndex] = g_splitScreenActivePlayers[viewIndex - 1];
     g_splitScreenActivePlayers[viewIndex] = playerNum;
 
-    int32_t const chosenInput = G_FindChosenInput(playerNum);
-    G_SetActiveInput(playerNum, chosenInput != SPLITSCREEN_INPUT_NONE ? chosenInput : G_FindFreeInput(playerNum), "joins");
+    int32_t input = G_FindChosenInput(playerNum);
+    if (input == SPLITSCREEN_INPUT_NONE)
+        input = G_FindFreePad(playerNum);
+    G_SetActiveInput(playerNum, input != SPLITSCREEN_INPUT_NONE ? input : G_FindFreeKeyboard(playerNum), "joins");
 
     if (g_splitScreenStartedAlone)
         ud.m_coop = ud.coop = 1;

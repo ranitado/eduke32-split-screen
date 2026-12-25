@@ -1424,15 +1424,11 @@ static bool G_CanJoinCurrentGame(void)
     return !ud.pause_on && G_GetSplitScreenPlayerCount() < MAX_LOCAL_PLAYERS;
 }
 
-// Any button: a player who has no input, or whose own pad it is.
+// Any button: the player who played with this pad before it went off, or one who has no input.
 static int G_GetPlayerForFreeGamepad(int const gamepadIndex)
 {
-    int const playerWithoutInput = G_GetPlayerWhoNeedsInput();
-    if (playerWithoutInput >= 0)
-        return playerWithoutInput;
-
-    int const savedOwner = G_GetSavedSplitScreenInputOwner(SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex);
-    return savedOwner >= 0 && G_IsSplitScreenPlayerActive(savedOwner) ? savedOwner : -1;
+    int const awaitingPlayer = G_GetPlayerAwaitingPad(SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex);
+    return awaitingPlayer >= 0 ? awaitingPlayer : G_GetPlayerWhoNeedsInput();
 }
 
 // START: the player who had this pad, or the first one not in the game.
@@ -1637,6 +1633,7 @@ void G_UpdateSplitScreenLocalInputs(void)
         }
         else
         {
+            G_CloseSplitScreenConfigMenu(playerNum);
             G_ClearSplitScreenPadInput(playerNum);
             G_UpdateViewWithoutInput(playerNum);
         }

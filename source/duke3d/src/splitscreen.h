@@ -56,8 +56,9 @@ extern void G_SetActiveSplitScreenPlayerMask(uint32_t playerMask);
 // Set when the game was started by one player: whoever joins makes it co-op.
 extern int32_t g_splitScreenStartedAlone;
 
-// Gives every player in the game their chosen input again, and the Auto ones a free one.
-extern void G_RebuildActiveInputs(void);
+// Gives every player in the game their chosen input again, and the Auto ones what they had, or a free one.
+// changedPlayer: the one whose choice was changed in the menu.
+extern void G_RebuildActiveInputs(int32_t changedPlayer = -1);
 // No input, a pad that is off, or a keyboard that isn't there.
 extern int32_t G_SplitScreenPlayerNeedsInput(int32_t playerNum);
 // A player's own choice: nobody else keeps that input, and it is saved.
@@ -65,5 +66,7 @@ extern void G_ChooseSplitScreenInput(int32_t playerNum, int32_t input, char cons
 extern int32_t G_GetSavedSplitScreenInputOwner(int32_t input); // -1: nobody
 // For a player whose pad is off. Not saved.
 extern void G_LendKeyboardToPlayer(int32_t playerNum);
+// The player who has the keyboard only while this pad is off, or -1.
+extern int32_t G_GetPlayerAwaitingPad(int32_t input);
 
 #endif

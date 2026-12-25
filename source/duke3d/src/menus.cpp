@@ -7952,7 +7952,7 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 
     if (Menu_GetAssignInputPlayer(entry) >= 0)
     {
-        G_RebuildActiveInputs();
+        G_RebuildActiveInputs(Menu_GetAssignInputPlayer(entry));
         CONFIG_WriteSplitScreenInputs();
         return;
     }
@@ -9176,6 +9176,7 @@ static void Menu_ChangingTo(Menu_t * m)
         break;
 
     case MENU_ASSIGNINPUT:
+        G_RebuildActiveInputs();
         Menu_PopulateAssignInputOptions();
         break;
 
