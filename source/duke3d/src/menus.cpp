@@ -5279,6 +5279,23 @@ void Menu_GetPauseModeLabel(char * const line1, char * const line2, int32_t cons
 {
     line1[0] = line2[0] = '\0';
 
+    if (g_survivalMode)
+    {
+        Bsnprintf(line1, size, "%s - %s", localeLookup("Survival"), localeLookup(Survival_ResultDifficulty()));
+        return;
+    }
+
+    if (g_dukeMatchMode)
+    {
+        static char const * const typeNames[] = { "Normal", "Time Limit", "Kill Count", "Survivor" };  // DM_TYPE_*
+        static char const * const botSkillNames[] = { "Piece Of Cake", "Let's Rock", "Come Get Some", "Damn I'm Good" };
+
+        Bsnprintf(line1, size, "%s - %s", localeLookup("Duke Match"), localeLookup(typeNames[clamp(g_dukeMatchOptions.type, 0, 3)]));
+        if (DukeMatch_BotCount() > 0)
+            Bsnprintf(line2, size, "%s - %s", localeLookup("Bot Skill"), localeLookup(botSkillNames[clamp(g_dukeMatchOptions.botSkill, 0, 3)]));
+        return;
+    }
+
     // A campaign never respawns items. One started from the command line has coop 0 too.
     if (ud.coop != 1 && ud.respawn_items)
     {
