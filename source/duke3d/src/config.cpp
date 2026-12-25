@@ -529,6 +529,7 @@ void CONFIG_SetDefaults(void)
     ud.config.JoystickAimAssist = 1;
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     ud.config.SplitScreenHudStyle = HUD_STYLE_SPLITSCREEN;
+    ud.config.SplitScreenTwoPlayerLayout = 0;
 #ifdef EDUKE32_UWP
     // A console has no keyboard or mouse by default, so the first pad is player 1.
     ud.config.SplitScreenPlayerInput[0] = SPLITSCREEN_INPUT_GAMEPAD1;
@@ -1522,6 +1523,8 @@ int CONFIG_ReadSetup(void)
     ud.weaponsharing = ud.m_weaponsharing;
     SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "HudStyle", &ud.config.SplitScreenHudStyle);
     ud.config.SplitScreenHudStyle = clamp(ud.config.SplitScreenHudStyle, 0, HUD_STYLE_COUNT - 1);
+    SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", &ud.config.SplitScreenTwoPlayerLayout);
+    ud.config.SplitScreenTwoPlayerLayout = ud.config.SplitScreenTwoPlayerLayout != 0;
 
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseJoystick", &ud.setup.usejoystick);
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseMouse", &ud.setup.usemouse);
@@ -1760,6 +1763,7 @@ void CONFIG_WriteSetup(uint32_t flags)
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "FriendlyFire", ud.m_ffire, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "PerPlayerPickups", ud.m_weaponsharing, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "HudStyle", ud.config.SplitScreenHudStyle, FALSE, FALSE);
+    SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", ud.config.SplitScreenTwoPlayerLayout, FALSE, FALSE);
 
     if (ud.setup.usemouse)
     {

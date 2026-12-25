@@ -1062,9 +1062,13 @@ static void G_ReadFrameIntoSaveShot(void)
 }
 
 static int32_t g_splitScreenFovOffset;
+static float g_splitScreenTallAspect;  // width / height of the tall view being drawn, 0: another one
 
 static int32_t G_GetSplitScreenFovOffset(int const playerCount, int const viewIndex)
 {
+    if (g_splitScreenTallAspect > 0.f)
+        return 0;
+
     if (playerCount == 2 || (playerCount == 3 && viewIndex == 0))
         return 20;
 
@@ -1187,9 +1191,21 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
                                   )));
 
         int32_t const effectiveFov = clamp<int32_t>(ud.fov + g_splitScreenFovOffset, 40, 140);
-        vr = Blrintf(float(vr) * tanf(effectiveFov * (fPI/360.f)));
+        float fovTangent = tanf(effectiveFov * (fPI/360.f));
 
-        if (!r_usenewaspect)
+        // A tall view is as wide as the FOV says, but never higher than 105 degrees (1.299: its half's tangent).
+        // The skies are only as high as a view of FOV 90 (its half's tangent: 0.75) and repeat above that.
+        if (g_splitScreenTallAspect > 0.f)
+        {
+            fovTangent = g_splitScreenTallAspect < 4.f/3.f ? min(fovTangent, 1.299f * g_splitScreenTallAspect)
+                                                           : fovTangent * g_splitScreenTallAspect * .75f;
+            parallaxstretch = Blrintf(65536.f * max(1.f, fovTangent / (g_splitScreenTallAspect * .75f)));
+        }
+
+        vr = Blrintf(float(vr) * fovTangent);
+
+        // (viewingrange has the widening of the whole screen, which a tall view doesn't have)
+        if (!r_usenewaspect || g_splitScreenTallAspect > 0.f)
             renderSetAspect(vr, yxaspect);
         else
             renderSetAspect(mulscale16(vr, viewingrange), yxaspect);
@@ -1581,9 +1597,12 @@ static bool G_DrawSplitScreenRooms(int32_t const smoothRatio)
 
         videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
         screenpeek = playerNum;
+        g_splitScreenTallAspect = G_IsTallViewport(viewport) ? viewport.width / (float)viewport.height : 0.f;
         g_splitScreenFovOffset = G_GetSplitScreenFovOffset(playerCount, viewIndex);
         G_DrawRooms(playerNum, smoothRatio);
         g_splitScreenFovOffset = 0;
+        g_splitScreenTallAspect = 0.f;
+        parallaxstretch = 0;
 
         if (playerNum == myconnectindex || (!primaryCameraSaved && viewIndex == 0))
         {

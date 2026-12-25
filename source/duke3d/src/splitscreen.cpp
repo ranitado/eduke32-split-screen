@@ -534,6 +534,14 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
     {
         case 2:
         {
+            if (ud.config.SplitScreenTwoPlayerLayout)
+            {
+                auto const halfWidth = xdim / 2;
+                viewport->x = (viewIndex == 0) ? 0 : halfWidth;
+                viewport->width = (viewIndex == 0) ? halfWidth : (xdim - halfWidth);
+                break;
+            }
+
             auto const halfHeight = ydim / 2;
             viewport->y = (viewIndex == 0) ? 0 : halfHeight;
             viewport->height = (viewIndex == 0) ? halfHeight : (ydim - halfHeight);
@@ -573,4 +581,21 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
     }
 
     return 0;
+}
+
+// The halves of the vertical two-player split. Everything that depends on the shape of a view asks this
+// and not the option.
+int32_t G_IsTallViewport(splitscreen_viewport_t const &viewport)
+{
+    return viewport.width * 4 < xdim * 3 && viewport.height * 4 >= ydim * 3;
+}
+
+// Sprites scaled to the view (RS_AUTO) follow its width and are centred in its height, so a tall view has
+// room above and below. This is how far down (16.16, in their 200 units) y = 200 is the bottom edge again.
+int32_t G_GetTallViewportYOffset(splitscreen_viewport_t const &viewport)
+{
+    if (!G_IsTallViewport(viewport))
+        return 0;
+
+    return Blrintf(6553600.f * ((float)xdim * viewport.height / ((float)viewport.width * ydim) - 1.f));
 }

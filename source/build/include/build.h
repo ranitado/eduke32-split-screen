@@ -875,6 +875,7 @@ EXTERN psky_t * tileSetupSky(int32_t tilenum);
 
 EXTERN char parallaxtype;
 EXTERN int32_t parallaxyoffs_override, parallaxyscale_override;
+EXTERN int32_t parallaxstretch;  // 16.16, draws the skies higher (0: as they are)
 extern int16_t pskybits_override;
 
 // last sprite in the freelist, that is the spritenum for which

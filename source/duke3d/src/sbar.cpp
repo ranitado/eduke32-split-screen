@@ -72,8 +72,7 @@ static int32_t G_UseSplitScreenQuarterHud(void)
 
     return G_HaveSplitScreen()
         && G_GetSplitScreenViewportForPlayer(playerNum, &viewport) == 0
-        && viewport.width <= (xdim + 1) / 2
-        && viewport.height <= (ydim + 1) / 2;
+        && viewport.width <= (xdim + 1) / 2;
 #else
     return 0;
 #endif
@@ -159,7 +158,7 @@ static int32_t G_GetSplitScreenAdvancedHudScale(int32_t const playerNum, int32_t
     if (G_GetSplitScreenViewportForPlayer(playerNum, &viewport) != 0)
         return baseScale;
 
-    if (viewport.width <= (xdim + 1) / 2 && viewport.height <= (ydim + 1) / 2)
+    if (viewport.width <= (xdim + 1) / 2)
         return scale(baseScale, 55, 100);
 
     return baseScale;
@@ -222,7 +221,7 @@ static AltHudLayout_t G_GetAltHudLayoutForPlayer(int32_t const playerNum)
     if (!G_HaveSplitScreen() || G_GetSplitScreenViewportForPlayer(playerNum, &viewport) != 0)
         return layout;
 
-    if (viewport.width <= (xdim + 1) / 2 && viewport.height <= (ydim + 1) / 2)
+    if (viewport.width <= (xdim + 1) / 2)
     {
         layout.healthIconX = -3;
         layout.healthNumX = 34;
@@ -666,6 +665,9 @@ static int32_t G_GetSplitScreenInventoryYOffset(void)
     int const playerNum = g_sbarPlayer >= 0 ? g_sbarPlayer : screenpeek;
     if (G_GetSplitScreenViewportForPlayer(playerNum, &viewport) != 0)
         return 0;
+
+    if (G_IsTallViewport(viewport))
+        return G_GetTallViewportYOffset(viewport) - (16 << 16);
 
     return viewport.width > viewport.height * 2 ? -(20 << 16) : 0;
 }

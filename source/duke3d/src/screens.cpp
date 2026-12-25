@@ -371,9 +371,12 @@ static void G_DrawCameraText(int16_t i)
     else
     {
         int32_t flipbits = ((int32_t) totalclock<<1)&48;
+        splitscreen_viewport_t viewport {};
+        bool const tall = G_GetSplitScreenViewport(G_GetSplitScreenViewForPlayer(screenpeek), &viewport) == 0 && G_IsTallViewport(viewport);
+        int32_t const extraRows = tall ? 128 : 0;
 
         for (bssize_t x=-64; x<394; x+=64)
-            for (bssize_t y=0; y<200; y+=64)
+            for (bssize_t y=-extraRows; y<200+extraRows; y+=64)
                 rotatesprite_win(ksgn(x)*(klabs(x)<<16), y<<16, 65536L, 0, STATIC, 0, 0, 2+flipbits);
     }
 }
@@ -414,6 +417,10 @@ static void G_DrawCrosshairForPlayer(int32_t const playerNum)
     uint8_t crosshairPal = CROSSHAIR_PAL;
     uint32_t crosshairBits = 1 | 2;
     uint32_t crosshairScale = divscale16(ud.crosshairscale, 100);
+
+    splitscreen_viewport_t viewport {};
+    if (G_GetSplitScreenViewport(G_GetSplitScreenViewForPlayer(playerNum), &viewport) == 0 && G_IsTallViewport(viewport))
+        crosshairScale = scale(crosshairScale, xdim, viewport.width);  // single player's size
 
     auto const oldAspect = yxaspect;
     if (FURY)
@@ -552,6 +559,8 @@ static int32_t G_GetSplitScreenMiniHudScale(splitscreen_viewport_t const &viewpo
         scale = ::scale(scale, 3, 4);
     else if (viewport.x == 0 && viewport.width == xdim && viewport.height < ydim)
         scale = ::scale(scale, 4, 3);
+    else if (G_IsTallViewport(viewport))
+        scale = ::scale(scale, 6, 5);
 
     return scale;
 }
@@ -718,6 +727,33 @@ static void G_DrawSplitScreenMiniHud(int32_t const playerNum, splitscreen_viewpo
         rotatesprite(accessX, G_ScaleSplitScreenHudY(viewport, 180, hudScale), accessScale, 0, ACCESSCARD, 0, 0, RS_TOPLEFT, x1, y1, x2, y2);
 }
 
+// Black, opaque.
+static void G_FillScreenRect(int32_t const x, int32_t const y, int32_t const width, int32_t const height)
+{
+#ifdef USE_OPENGL
+    if (videoGetRenderMode() >= REND_POLYMOST)
+    {
+        renderDisableFog();
+        polymost_useColorOnly(true);
+        polymostSet2dView();
+
+        buildgl_setDisabled(GL_ALPHA_TEST);
+        buildgl_setDisabled(GL_DEPTH_TEST);
+        buildgl_setDisabled(GL_BLEND);
+        glColor4ub(0, 0, 0, 255);
+        glRecti(x, y, x + width, y + height);
+        glColor4ub(255, 255, 255, 255);
+
+        polymost_useColorOnly(false);
+        renderEnableFog();
+        return;
+    }
+#endif
+
+    for (int row = y; row < y + height; ++row)
+        renderDrawLine(x << 12, row << 12, (x + width - 1) << 12, row << 12, blackcol);
+}
+
 static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 {
     splitscreen_viewport_t viewport {};
@@ -751,10 +787,16 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
             G_DrawCameraText(pPlayer->newowner);
         else
         {
+            // The weapon, the mask and what a mod draws with them stay at the bottom of a tall view.
+            int32_t const tallYOffset = G_GetTallViewportYOffset(viewport);
+            rotatesprite_y_offset += tallYOffset;
+
             P_DisplayWeapon();
 
             if (pPlayer->over_shoulder_on == 0)
                 P_DisplayScuba();
+
+            rotatesprite_y_offset -= tallYOffset;
         }
     }
 
@@ -1620,6 +1662,13 @@ void G_DisplayRest(int32_t smoothratio)
 
         screenpeek = savedPeek;
         videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
+
+        splitscreen_viewport_t viewport {};
+        if (splitPlayerCount == 2 && G_GetSplitScreenViewport(1, &viewport) == 0 && G_IsTallViewport(viewport))
+        {
+            int32_t const dividerWidth = max<int32_t>(2, xdim / 960);
+            G_FillScreenRect(viewport.x - dividerWidth / 2, 0, dividerWidth, ydim);
+        }
     }
     else
     {

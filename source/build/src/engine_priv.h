@@ -340,7 +340,7 @@ static FORCE_INLINE const int8_t *getpsky(int32_t picnum, int32_t *dapyscale, in
     if (dapyoffs)
         *dapyoffs = psky->yoffs + parallaxyoffs_override;
     if (daptileyscale)
-        *daptileyscale = psky->yscale;
+        *daptileyscale = parallaxstretch ? mulscale16(psky->yscale, parallaxstretch) : psky->yscale;
 
     return psky->tileofs;
 }

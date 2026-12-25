@@ -198,6 +198,16 @@ static int32_t G_GetSplitScreenHalfViewportRpgXOffsetPixels(int32_t const player
     return (viewport.width >= xdim && viewport.height < ydim) ? -22 : 0;
 }
 
+// Percent. A tall view draws the weapon at the half of single player's size: bring it up to 7/8 of it.
+static int32_t G_GetTallViewWeaponScale(int32_t const playerNum)
+{
+    splitscreen_viewport_t viewport {};
+    if (G_GetSplitScreenViewportForPlayer(playerNum, &viewport) != 0 || !G_IsTallViewport(viewport))
+        return 100;
+
+    return scale(xdim, 700, viewport.width * 8);
+}
+
 static int32_t G_GetRpgAspectXOffsetPixels(int32_t const playerNum, int32_t const fourThreeOffset, int32_t const widescreenOffset)
 {
     int32_t viewportWidth = xdim;
@@ -2067,9 +2077,11 @@ static int P_DisplayFist(int const fistShade)
 
     int const baseX       = fix16_to_int(g_player[screenpeek].input.q16avel) >> 5;
     int const baseY       = klabs(pPlayer->look_ang) / 9;
-    int const fistX       = 222 + baseX - fistInc;
-    int const fistY       = 194 + baseY + (sintable[((6 + fistInc) << 7) & 2047] >> 9) + G_GetSplitScreenWeaponYOffsetPixels(screenpeek);
-    int const fistZoom    = clamp(65536 - (sintable[(512 + (fistInc << 6)) & 2047] << 2), 40920, 90612);
+    int const tallScale   = G_GetTallViewWeaponScale(screenpeek);
+    int const fistX       = 192 + scale(222 - 192 + baseX - fistInc, tallScale, 100);
+    int const fistY       = 200 + scale(194 - 200 + baseY + (sintable[((6 + fistInc) << 7) & 2047] >> 9), tallScale, 100)
+                            + G_GetSplitScreenWeaponYOffsetPixels(screenpeek);
+    int const fistZoom    = scale(clamp(65536 - (sintable[(512 + (fistInc << 6)) & 2047] << 2), 40920, 90612), tallScale, 100);
     int const fistPal     = P_GetHudPal(pPlayer);
     int       wx[2]       = { windowxy1.x, windowxy2.x };
     int const wy[2]       = { windowxy1.y, windowxy2.y };
@@ -2114,6 +2126,8 @@ static int32_t G_GetDisplayWeaponScalePercent(void)
     splitscreen_viewport_t viewport {};
     if (G_GetSplitScreenViewportForPlayer(screenpeek, &viewport) == 0 && viewport.width >= xdim && viewport.height < ydim)
         weaponScale = scale(weaponScale, 75, 100);
+    else
+        weaponScale = scale(weaponScale, G_GetTallViewWeaponScale(screenpeek), 100);
 #endif
 
     return weaponScale;
@@ -2630,7 +2644,15 @@ void P_DisplayWeapon(void)
             case RPG_WEAPON:
                 weaponX -= 94;
 
-                if (G_HaveSplitScreen())
+                if (G_GetTallViewWeaponScale(screenpeek) != 100)
+                {
+                    int const tallScale = G_GetTallViewWeaponScale(screenpeek);
+
+                    // Single player's place: the scaling around x = 192 would push it off the right edge.
+                    weaponX += G_GetRpgAspectXOffsetPixels(screenpeek, 68, 18)
+                               + (32 + scale(120, xdim, ydim) - 160) * (tallScale - 100) / tallScale;
+                }
+                else if (G_HaveSplitScreen())
                 {
                     int const widescreenOffset = 8 + G_GetSplitScreenSmallViewportRpgXOffsetPixels(screenpeek)
                                                    + G_GetSplitScreenHalfViewportRpgXOffsetPixels(screenpeek);
