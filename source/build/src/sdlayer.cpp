@@ -3469,9 +3469,11 @@ int32_t joyGetGamepadState(int32_t const gamepadIndex, gamepadstate_t * const st
 
     state->connected = 1;
 
+#ifndef EDUKE32_UWP  // (the console itself sends the pads only to the app in front)
     // Another program has the focus: the pad is there, but nobody plays with it here.
     if (!appactive && !engineBackgroundMode())
         return 0;
+#endif
 
     for (int axis = 0; axis < GAMEPAD_AXIS_COUNT; ++axis)
         state->axes[axis] = SDL_GameControllerGetAxis(gameController, (SDL_GameControllerAxis)axis);
