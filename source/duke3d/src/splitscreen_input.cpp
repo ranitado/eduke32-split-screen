@@ -499,7 +499,7 @@ static void G_SaveSplitScreenPlayerConfig(int const playerNum)
 
     P_ApplyMiscInputSettings(playerNum);
     G_ApplySplitScreenPlayerSetup(playerNum);
-    CONFIG_WriteSetup(0);
+    CONFIG_WriteSetup(2);
 }
 
 enum split_config_player_entry_t
@@ -915,7 +915,9 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     if (entryCount <= 0)
         return;
 
-    int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(viewport.height, 200));
+    // The longest line, "Auto aim: Hitscan only", must fit: in a tall or square view the width sets the text's size.
+    int const scaleHeight = min(viewport.height, viewport.width * 9 / 16);
+    int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(scaleHeight, 200));
     int32_t const textScale = clamp<int32_t>(scale(viewportScale, 3, 2), 98304, 196608);
     int32_t const textZoom = mulscale16(MF_Redfont.zoom, textScale);
     int const lineHeight = max<int>(18, mulscale16(18 << 16, textScale) >> 16);
@@ -932,6 +934,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     int const y1 = viewport.y;
     int const x2 = viewport.x + viewport.width - 1;
     int const y2 = viewport.y + viewport.height - 1;
+    int const lineX = min<int>(boxX + 128, x2 - (mulscale16(232 << 16, textScale) >> 16));
 
     G_DrawSplitScreenConfigMenuDim(viewport);
 
@@ -954,7 +957,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
         int const pal = selected ? MF_Redfont.pal_selected : MF_Redfont.pal_deselected;
         int const shade = selected ? -24 : MF_Redfont.shade_deselected;
         bool const centerEntry = menu.page == SPLIT_CONFIG_MENU_MAIN;
-        G_DrawSplitScreenConfigMenuText(centerEntry ? boxX + boxWidth / 2 : boxX + 128,
+        G_DrawSplitScreenConfigMenuText(centerEntry ? boxX + boxWidth / 2 : lineX,
                                         boxY + titleHeight + 6 + i * lineHeight, textZoom,
                                         line, pal, shade, centerEntry ? TEXT_XCENTER : 0, x1, y1, x2, y2);
     }

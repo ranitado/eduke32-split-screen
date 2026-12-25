@@ -60,12 +60,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 EDUKE32_NORETURN void app_exit(int returnCode);
 
-#define SPLITSCREEN_MOD_VERSION "v0.7"
-// Raise by one for every published Windows build, also when only the files of an existing
-// release are replaced, and put the same number in the GitHub release title as "(build N)".
-// The update check offers a release of the same version when its build number is higher.
-#define SPLITSCREEN_MOD_BUILD 5
-
 #ifndef __ANDROID__
 droidinput_t droidinput;
 #endif
@@ -101,6 +95,11 @@ static void Menu_RefreshSkillMenuNames(void);
 static void Menu_StartConfiguredGame(int32_t skillIndex, int32_t skillSound);
 static void Menu_StartGameWithoutSkill(void);
 static void Menu_StartReplayLevel(void);
+static void Menu_StartDukeMatchGame(void);
+static void Menu_PlaceLevelSetupRows(MenuMenu_t *menu, MenuEntry_t *mapEntry, MenuEntry_t *startEntry);
+static void Menu_DrawLevelSetup(vec2_t origin, int32_t mapNum);
+static void Menu_LevelSetupInput(MenuEntry_t *mapEntry);
+static int32_t g_levelSetupStartClock;
 static void Menu_GetCurrentCampaignSecrets(int32_t *secrets, int32_t *maxSecrets);
 #ifdef SPLITSCREEN_DESKTOP_WIN32
 static void Menu_StartSplitScreenUpdateCheck(void);
@@ -488,10 +487,10 @@ static MenuEntry_t *MEL_MAIN_INGAME[] = {
 
 static MenuLink_t MEO_GAMEMODE_SINGLE = { MENU_SKILL, MA_Advance, };
 static MenuLink_t MEO_GAMEMODE_COOPERATIVE = { MENU_PLAYERCOUNT, MA_Advance, };
-static MenuLink_t MEO_GAMEMODE_DUKEMATCH = { MENU_PLAYERCOUNT, MA_Advance, };
+static MenuLink_t MEO_GAMEMODE_DUKEMATCH = { MENU_DUKEMATCHSETUP, MA_Advance, };
 static MenuEntry_t ME_GAMEMODE_SINGLE = MAKE_MENUENTRY( "Single Player", &MF_Redfont, &MEF_CenterMenu, &MEO_GAMEMODE_SINGLE, Link );
 static MenuEntry_t ME_GAMEMODE_COOPERATIVE = MAKE_MENUENTRY( "Cooperative", &MF_Redfont, &MEF_CenterMenu, &MEO_GAMEMODE_COOPERATIVE, Link );
-static MenuEntry_t ME_GAMEMODE_DUKEMATCH = MAKE_MENUENTRY( "DukeMatch", &MF_Redfont, &MEF_CenterMenu, &MEO_GAMEMODE_DUKEMATCH, Link );
+static MenuEntry_t ME_GAMEMODE_DUKEMATCH = MAKE_MENUENTRY( "Duke Match", &MF_Redfont, &MEF_CenterMenu, &MEO_GAMEMODE_DUKEMATCH, Link );
 static MenuEntry_t *MEL_GAMEMODE[] = {
     &ME_GAMEMODE_SINGLE,
     &ME_GAMEMODE_COOPERATIVE,
@@ -1032,6 +1031,11 @@ static MenuOptionSet_t MEOS_SCREENSETUP_HUDSTYLE = MAKE_MENUOPTIONSET(MEOSN_SCRE
 static MenuOption_t MEO_SCREENSETUP_HUDSTYLE = MAKE_MENUOPTION(&MF_Redfont, &MEOS_SCREENSETUP_HUDSTYLE, &ud.config.SplitScreenHudStyle);
 static MenuEntry_t ME_SCREENSETUP_HUDSTYLE = MAKE_MENUENTRY("HUD style:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_SCREENSETUP_HUDSTYLE, Option);
 
+static char const *MEOSN_DISPLAYSETUP_SPLIT2P[] = { "Horizontal", "Vertical" };
+static MenuOptionSet_t MEOS_DISPLAYSETUP_SPLIT2P = MAKE_MENUOPTIONSET(MEOSN_DISPLAYSETUP_SPLIT2P, NULL, 0x2);
+static MenuOption_t MEO_DISPLAYSETUP_SPLIT2P = MAKE_MENUOPTION(&MF_Redfont, &MEOS_DISPLAYSETUP_SPLIT2P, &ud.config.SplitScreenTwoPlayerLayout);
+static MenuEntry_t ME_DISPLAYSETUP_SPLIT2P = MAKE_MENUENTRY("2P Split:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_DISPLAYSETUP_SPLIT2P, Option);
+
 static MenuOption_t MEO_SCREENSETUP_SHOWPICKUPMESSAGES = MAKE_MENUOPTION(&MF_Redfont, &MEOS_OffOn, &ud.fta_on);
 static MenuEntry_t ME_SCREENSETUP_SHOWPICKUPMESSAGES = MAKE_MENUENTRY( "Game messages:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_SCREENSETUP_SHOWPICKUPMESSAGES, Option );
 
@@ -1181,6 +1185,7 @@ static MenuEntry_t *MEL_DISPLAYSETUP[] = {
     &ME_DISPLAYSETUP_LANGUAGE,
     &ME_DISPLAYSETUP_ASPECTRATIO,
     &ME_DISPLAYSETUP_FOV,
+    &ME_DISPLAYSETUP_SPLIT2P,
     &ME_DISPLAYSETUP_VOXELS,
 #else
     &ME_DISPLAYSETUP_HIDEDPAD,
@@ -1884,6 +1889,42 @@ static MenuEntry_t *MEL_NETJOIN[] = {
     &ME_NETJOIN_CONNECT,
 };
 
+// Setup screens: a mode's options on one page, with the map's picture beside them. A row shows its value only.
+static MenuFont_t MF_LevelSetupMap, MF_LevelSetupRow; // set in Menu_Init()
+
+// Menu_PlaceLevelSetupRows() fills these in.
+static MenuMenuFormat_t MMF_LevelSetup =         { {  MENU_MARGIN_CENTER<<16, 40<<16, }, 200<<16 };
+static MenuEntryFormat_t MEF_LevelSetupMap =     {     0,      0,          0 };
+static MenuEntryFormat_t MEF_LevelSetupRow =     {     0,      0,     30<<16 };
+static MenuEntryFormat_t MEF_LevelSetupLastRow = {     0,      0,     30<<16 };
+
+static char const *MEOSN_DUKEMATCHSETUP_MAP[MAXVOLUMES * MAXLEVELS];
+static int32_t MEOSV_DUKEMATCHSETUP_MAP[MAXVOLUMES * MAXLEVELS];
+static char const *MEOSN_DUKEMATCHSETUP_PLAYERS[] = { "2 Players", "3 Players", "4 Players" };
+static int32_t MEOSV_DUKEMATCHSETUP_PLAYERS[] = { 2, 3, 4 };
+
+static int32_t g_dukeMatchSetupMap; // volume * MAXLEVELS + level
+static int32_t g_dukeMatchSetupSkill;
+static int32_t g_simplePendingLocalPlayerCount = 2;
+
+static MenuOptionSet_t MEOS_DUKEMATCHSETUP_MAP = MAKE_MENUOPTIONSETDYN( MEOSN_DUKEMATCHSETUP_MAP, MEOSV_DUKEMATCHSETUP_MAP, 0, 0x2|0x4 );
+static MenuOption_t MEO_DUKEMATCHSETUP_MAP = MAKE_MENUOPTION( &MF_LevelSetupMap, &MEOS_DUKEMATCHSETUP_MAP, &g_dukeMatchSetupMap );
+static MenuEntry_t ME_DUKEMATCHSETUP_MAP = MAKE_MENUENTRY( "", &MF_LevelSetupMap, &MEF_LevelSetupMap, &MEO_DUKEMATCHSETUP_MAP, Option );
+static MenuOptionSet_t MEOS_DUKEMATCHSETUP_PLAYERS = MAKE_MENUOPTIONSET( MEOSN_DUKEMATCHSETUP_PLAYERS, MEOSV_DUKEMATCHSETUP_PLAYERS, 0x2 );
+static MenuOption_t MEO_DUKEMATCHSETUP_PLAYERS = MAKE_MENUOPTION( &MF_LevelSetupRow, &MEOS_DUKEMATCHSETUP_PLAYERS, &g_simplePendingLocalPlayerCount );
+static MenuEntry_t ME_DUKEMATCHSETUP_PLAYERS = MAKE_MENUENTRY( "", &MF_LevelSetupRow, &MEF_LevelSetupRow, &MEO_DUKEMATCHSETUP_PLAYERS, Option );
+static MenuOptionSet_t MEOS_DUKEMATCHSETUP_SKILL = MAKE_MENUOPTIONSETDYN( MEOSN_NetSkills, NULL, 0, 0x2 );
+static MenuOption_t MEO_DUKEMATCHSETUP_SKILL = MAKE_MENUOPTION( &MF_LevelSetupRow, &MEOS_DUKEMATCHSETUP_SKILL, &g_dukeMatchSetupSkill );
+static MenuEntry_t ME_DUKEMATCHSETUP_SKILL = MAKE_MENUENTRY( "", &MF_LevelSetupRow, &MEF_LevelSetupRow, &MEO_DUKEMATCHSETUP_SKILL, Option );
+static MenuEntry_t ME_DUKEMATCHSETUP_START = MAKE_MENUENTRY( "Start Match", &MF_Redfont, &MEF_CenterMenu, &MEO_NULL, Link );
+
+static MenuEntry_t *MEL_DUKEMATCHSETUP[] = {
+    &ME_DUKEMATCHSETUP_MAP,
+    &ME_DUKEMATCHSETUP_PLAYERS,
+    &ME_DUKEMATCHSETUP_SKILL,
+    &ME_DUKEMATCHSETUP_START,
+};
+
 
 #define NoTitle NULL
 
@@ -1898,6 +1939,7 @@ static MenuMenu_t M_GAMEMODE = MAKE_MENUMENU( "Select Game Type", &MMF_Top_GameM
 static MenuMenu_t M_LEVELSELECT = MAKE_MENUMENU( "Select A Level", &MMF_Top_LevelSelect, MEL_LEVEL );
 static MenuMenu_t M_LEVELREPLAY = MAKE_MENUMENU( "Levels", &MMF_Top_LevelReplay, MEL_REPLAY_LEVEL );
 static MenuMenu_t M_PLAYERCOUNT = MAKE_MENUMENU( "Select Players", &MMF_Top_GameModeCentered, MEL_PLAYERCOUNT );
+static MenuMenu_t M_DUKEMATCHSETUP = MAKE_MENUMENU( "Duke Match", &MMF_LevelSetup, MEL_DUKEMATCHSETUP );
 static MenuMenu_t M_SKILL = MAKE_MENUMENU( "Select Difficulty", &MMF_Top_Skill, MEL_SKILL );
 static MenuMenu_t M_NEWGAMECUSTOM = MAKE_MENUMENU( s_NewGame, &MMF_Top_NewGameCustom, MEL_NEWGAMECUSTOM );
 static MenuMenu_t M_NEWGAMECUSTOMSUB = MAKE_MENUMENU( s_NewGame, &MMF_Top_NewGameCustomSub, MEL_NEWGAMECUSTOMSUB );
@@ -2017,6 +2059,7 @@ static Menu_t Menus[] = {
     { &M_SKILL, MENU_SKILL, MENU_PREVIOUS, MA_Return, Menu },
     { &M_LEVELREPLAY, MENU_LEVELREPLAY, MENU_MAIN_INGAME, MA_Return, Menu },
     { &M_LEVELREPLAYVERIFY, MENU_LEVELREPLAYVERIFY, MENU_LEVELREPLAY, MA_Return, Verify },
+    { &M_DUKEMATCHSETUP, MENU_DUKEMATCHSETUP, MENU_GAMEMODE, MA_Return, Menu },
 #ifndef EDUKE32_RETAIL_MENU
     { &M_GAMESETUP, MENU_GAMESETUP, MENU_OPTIONS, MA_Return, Menu },
 #endif
@@ -3962,6 +4005,31 @@ static void Menu_SetSelectedPlayerEquipPickupOption(int32_t const newOption)
     }
 }
 
+// A setting changed in the menus is written (eduke32.cfg and settings.cfg, as the exit save does) once
+// the menu is closed, or a second after the last change while it stays open: the Xbox app is suspended
+// and then terminated, it hardly ever gets to the exit save (G_Shutdown).
+static int32_t  m_settingsChanged;
+static uint32_t m_settingsChangedTime;
+
+static void Menu_SettingsChanged(void)
+{
+    m_settingsChanged = 1;
+    m_settingsChangedTime = timerGetTicks();
+}
+
+// Every frame, from M_DisplayMenus.
+static void Menu_SaveChangedSettings(void)
+{
+    if (!m_settingsChanged)
+        return;
+
+    if ((g_player[myconnectindex].ps->gm & MODE_MENU) && timerGetTicks() - m_settingsChangedTime < 1000)
+        return;
+
+    m_settingsChanged = 0;
+    CONFIG_WriteSetup(2);  // 2: the config stays loaded, the game goes on
+}
+
 static void Menu_ApplySelectedPlayerSetup(void)
 {
     if (Menu_IsEditingPrimaryPlayerSetup())
@@ -3974,7 +4042,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
             Bstrncpyz(g_player[myconnectindex].user_name, szPlayerName, sizeof(g_player[myconnectindex].user_name));
         G_UpdatePlayerFromMenu();
         P_SetupMiscInputSettings();
-        CONFIG_WriteSetup(0);
+        Menu_SettingsChanged();
         return;
     }
 
@@ -4000,7 +4068,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
         P_ApplyMiscInputSettings(playerNum);
     }
 
-    CONFIG_WriteSetup(0);
+    Menu_SettingsChanged();
 }
 
 static void Menu_UpdatePlayerSetupEntries(void)
@@ -4102,6 +4170,7 @@ static void Menu_SetKeyboardScanCode(MenuCustom2Col_t* columnEntry, const int32_
     CONFIG_MapKey(columnEntry->linkIndex,
                     ud.config.KeyboardKeys[columnEntry->linkIndex][0], key[0],
                     ud.config.KeyboardKeys[columnEntry->linkIndex][1], key[1]);
+    Menu_SettingsChanged();
 }
 
 /*
@@ -4143,6 +4212,13 @@ void Menu_Init(void)
     MF_Minifont.emptychar.y = tilesiz[MF_Minifont.tilenum].y<<16;
     if (!minitext_lowercase)
         MF_Minifont.textflags |= TEXT_UPPERCASE;
+
+    // setup screens: the longest map name fits between the arrows, the rows and their cursor beside the picture
+    MF_LevelSetupMap = MF_LevelSetupRow = MF_Redfont;
+    MF_LevelSetupMap.zoom = 58982;
+    MF_LevelSetupRow.zoom = 40960;
+    MF_LevelSetupRow.cursorLeftPosition = 12<<16;
+    MF_LevelSetupRow.cursorScale = 49152;
 
     // prepare gamefuncs and keys
     MEOSN_Gamefuncs[0] = MenuGameFuncNone;
@@ -4223,7 +4299,7 @@ void Menu_Init(void)
     MEO_EPISODE.linkID = Menu_GetPostEpisodeSimpleNewGameMenu();
     MEO_GAMEMODE_SINGLE.linkID = MENU_EPISODE;
     MEO_GAMEMODE_COOPERATIVE.linkID = MENU_PLAYERCOUNT;
-    MEO_GAMEMODE_DUKEMATCH.linkID = MENU_PLAYERCOUNT;
+    MEO_GAMEMODE_DUKEMATCH.linkID = MENU_DUKEMATCHSETUP;
     M_EPISODE.currentEntry = ud.default_volume;
     M_GAMEMODE.currentEntry = clamp(Menu_GetSelectedSimpleGameMode(), 0, M_GAMEMODE.numEntries - 1);
 
@@ -4355,6 +4431,10 @@ void Menu_Init(void)
 
         Menu_AdjustForCurrentEntryAssignmentBlind(&M_SKILL);
     }
+
+    MEOS_DUKEMATCHSETUP_SKILL.numOptions = g_maxDefinedSkill;
+    MenuEntry_HideOnCondition(&ME_DUKEMATCHSETUP_SKILL, g_maxDefinedSkill < 2);
+    g_dukeMatchSetupSkill = M_SKILL.currentEntry;
 
     // prepare multiplayer gametypes
     k = -1;
@@ -4998,6 +5078,10 @@ static void Menu_Pre(MenuID_t cm)
     case MENU_LEVELSELECT:
         break;
 
+    case MENU_DUKEMATCHSETUP:
+        Menu_PlaceLevelSetupRows(&M_DUKEMATCHSETUP, &ME_DUKEMATCHSETUP_MAP, &ME_DUKEMATCHSETUP_START);
+        break;
+
     case MENU_SKILL:
         break;
 
@@ -5040,6 +5124,7 @@ static void Menu_PreDrawBackground(MenuID_t cm, const vec2_t origin)
     case MENU_LOAD:
     case MENU_SAVE:
     case MENU_LEVELREPLAY:
+    case MENU_DUKEMATCHSETUP:
         if (FURY)
             break;
         fallthrough__;
@@ -5187,6 +5272,40 @@ static void Menu_DrawSplitScreenHelp(const vec2_t origin)
 }
 #endif
 
+// What is being played, in one or two short lines, for the pause menus.
+void Menu_GetPauseModeLabel(char * const line1, char * const line2, int32_t const size)
+{
+    line1[0] = line2[0] = '\0';
+
+    // A campaign never respawns items. One started from the command line has coop 0 too.
+    if (ud.coop != 1 && ud.respawn_items)
+    {
+        Bsnprintf(line1, size, "%s", localeLookup("Duke Match"));
+        return;
+    }
+
+    char const * const mode = localeLookup(ud.multimode > 1 || G_HaveSplitScreen() ? "Cooperative" : "Single Player");
+    int32_t const skill = ud.player_skill - 1;
+
+    if ((unsigned)skill < MAXSKILLS && g_skillNames[skill][0])
+        Bsnprintf(line1, size, "%s - %s", mode, localeLookup(g_skillNames[skill]));
+    else
+        Bsnprintf(line1, size, "%s", mode);
+}
+
+// At the screen's top left, above the logo.
+static void Menu_DrawPauseModeLabel(void)
+{
+    char lines[2][64];
+    Menu_GetPauseModeLabel(lines[0], lines[1], sizeof(lines[0]));
+
+    int32_t const zoom = 26214;
+    for (int32_t i = 0; i < 2 && lines[i][0]; ++i)
+        G_ScreenText(MF_Redfont.tilenum, 5<<16, (4<<16) + i * (15<<15), zoom, 0, 0, lines[i], 0, MF_Redfont.pal, 2|8|16|RS_ALIGN_L|ROTATESPRITE_FULL16, 0,
+                     MF_Redfont.emptychar.x, MF_Redfont.emptychar.y, MF_Redfont.between.x, MF_Redfont.between.y,
+                     MF_Redfont.textflags, 0, 0, xdim-1, ydim-1);
+}
+
 static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
 {
     int32_t i, j, l = 0;
@@ -5194,6 +5313,8 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
     switch (cm)
     {
     case MENU_MAIN_INGAME:
+        if (!FURY)
+            Menu_DrawPauseModeLabel();
         l += 4;
         fallthrough__;
     case MENU_MAIN:
@@ -5244,6 +5365,10 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
         Menu_DrawReplayLevelDetails(detailOrigin);
         break;
     }
+
+    case MENU_DUKEMATCHSETUP:
+        Menu_DrawLevelSetup(origin, g_dukeMatchSetupMap);
+        break;
 
 #ifndef EDUKE32_STANDALONE
     case MENU_COLCORR:
@@ -5893,6 +6018,7 @@ static void Menu_PreInput(MenuEntry_t *entry)
             key[1] = ud.config.KeyboardKeys[column->linkIndex][1];
             *column->column[M_KEYBOARDKEYS.currentColumn] = 0xff;
             CONFIG_MapKey(column->linkIndex, ud.config.KeyboardKeys[column->linkIndex][0], key[0], ud.config.KeyboardKeys[column->linkIndex][1], key[1]);
+            Menu_SettingsChanged();
             S_PlaySound(KICK_HIT);
             KB_ClearKeyDown(sc_Delete);
         }
@@ -5932,6 +6058,10 @@ static void Menu_PreInput(MenuEntry_t *entry)
             if (Menu_MoveReplayLevelSelection(1))
                 S_PlaySound(KICK_HIT);
         }
+        break;
+
+    case MENU_DUKEMATCHSETUP:
+        Menu_LevelSetupInput(&ME_DUKEMATCHSETUP_MAP);
         break;
 
     default:
@@ -6073,7 +6203,6 @@ static int32_t g_simplePendingGameMode = MENU_SIMPLE_GAMEMODE_SINGLE;
 static int32_t g_simplePendingAddon = ADDON_NONE;
 static int32_t g_simplePendingVolume = 0;
 static int32_t g_simplePendingLevel = 0;
-static int32_t g_simplePendingLocalPlayerCount = 2;
 
 static int32_t Menu_ClampLocalPlayerCount(int32_t const playerCount)
 {
@@ -6175,6 +6304,7 @@ static int32_t Menu_HaveSimpleNewGameFlow(int32_t const menuID)
     case MENU_LEVELSELECT:
     case MENU_PLAYERCOUNT:
     case MENU_SKILL:
+    case MENU_DUKEMATCHSETUP:
         return 1;
 
     default:
@@ -6841,23 +6971,42 @@ static int32_t Menu_MoveReplayLevelSelection(int32_t const direction)
     return 1;
 }
 
-static int32_t Menu_GetReplayLevelThumbnailTile(int32_t const entryIndex)
+// The tiles of splitscreen_levelthumbs.def; -1 if there is no picture of the map.
+static int32_t Menu_GetLevelThumbnailTile(int32_t const volumeNum, int32_t const levelNum)
 {
-    if ((unsigned)entryIndex >= (unsigned)g_replayLevelCount)
-        return -1;
-
-    int32_t const levelIndex = g_replayLevelIndices[entryIndex];
+    int32_t tile = volumeNum < 4 ? 20000 + volumeNum * 16 + levelNum : -1;
 
     switch (g_addonNum)
     {
     case ADDON_DUKEDC:
-        return 20080 + levelIndex;
+        if (volumeNum == 2)
+            tile = 20080 + levelNum;
+        break;
     case ADDON_NWINTER:
-        return 20100 + levelIndex;
+        if (volumeNum == 1)
+            tile = 20100 + levelNum;
+        break;
     case ADDON_CARIBBEAN:
-        return 20120 + levelIndex;
-    default:
-        return 20000 + (g_replayLevelVolumes[entryIndex] * 16) + levelIndex;
+        if (volumeNum == 2)
+            tile = 20120 + levelNum;
+        else if (volumeNum == 1 && levelNum < 4) // its Duke Match maps
+            tile = -1;
+        break;
+    }
+
+    return (unsigned)tile < MAXTILES && tilesiz[tile].x > 0 && tilesiz[tile].y > 0 ? tile : -1;
+}
+
+static void Menu_DrawLevelThumbnail(int32_t const x, int32_t const y, int32_t const width, int32_t const volumeNum, int32_t const levelNum)
+{
+    int32_t const tile = Menu_GetLevelThumbnailTile(volumeNum, levelNum);
+
+    if (tile >= 0)
+        rotatesprite_fs(x, y, divscale16(width, tilesiz[tile].x), 0, tile, 0, 0, 2|8);
+    else
+    {
+        creditsminitext(x, y - (9<<16), "LEVEL", 8);
+        creditsminitext(x, y + (2<<16), "THUMBNAIL", 8);
     }
 }
 
@@ -6952,17 +7101,8 @@ static void Menu_DrawReplayLevelDetails(vec2_t const origin)
 #endif
     }
 
-    int32_t const thumbnailTile = Menu_GetReplayLevelThumbnailTile(entryIndex);
-    if (thumbnailTile >= 0 && tilesiz[thumbnailTile].x > 0 && tilesiz[thumbnailTile].y > 0)
-    {
-        rotatesprite_fs(origin.x + ((thumbX + (thumbW>>1))<<16), origin.y + ((thumbY + (thumbH>>1))<<16),
-                        divscale16(thumbW, tilesiz[thumbnailTile].x), 0, thumbnailTile, 0, 0, 2|8);
-    }
-    else
-    {
-        creditsminitext(origin.x + ((thumbX + (thumbW>>1))<<16), origin.y + ((thumbY + 27)<<16), "LEVEL", 8);
-        creditsminitext(origin.x + ((thumbX + (thumbW>>1))<<16), origin.y + ((thumbY + 38)<<16), "THUMBNAIL", 8);
-    }
+    Menu_DrawLevelThumbnail(origin.x + ((thumbX + (thumbW>>1))<<16), origin.y + ((thumbY + (thumbH>>1))<<16), thumbW,
+                            g_replayLevelVolumes[entryIndex], g_replayLevelIndices[entryIndex]);
 
     char tempbuf[128];
     char const * const volumeName = g_volumeNames[g_replayLevelVolumes[entryIndex]];
@@ -6984,6 +7124,139 @@ static void Menu_DrawReplayLevelDetails(vec2_t const origin)
         mminitext(origin.x + (infoX<<16), origin.y + ((infoY + 52)<<16), "Starting this level", 8);
         mminitext(origin.x + (infoX<<16), origin.y + ((infoY + 62)<<16), "loses current progress", 8);
     }
+}
+
+// A setup screen, in the 320x200 menu space: the map row (the first) at the top with the Levels arrows, a dark
+// band with the map's picture on the left and the other rows on its right, and Start (the last) below the band.
+enum
+{
+    LEVELSETUP_MAP_Y    = 48,  // centre of the map row
+    LEVELSETUP_BAND_X   = 16,
+    LEVELSETUP_BAND_Y   = 60,
+    LEVELSETUP_BAND_H   = 104,
+    LEVELSETUP_PIC_X    = 20,  // the picture, 16:9, centred in the band
+    LEVELSETUP_PIC_W    = 152,
+    LEVELSETUP_ROWS_X   = 196, // left edge of the other rows; their cursor goes between them and the picture
+    LEVELSETUP_ROW_STEP = 17,  // from one row to the next; the rows are centred in the band
+    LEVELSETUP_START_Y  = 176, // centre of Start
+    LEVELSETUP_LEFT_X   = 29,  // the arrows
+    LEVELSETUP_RIGHT_X  = 291,
+};
+
+// Puts the rows that are not hidden where the layout above wants them. Runs before each frame.
+static void Menu_PlaceLevelSetupRows(MenuMenu_t * const menu, MenuEntry_t * const mapEntry, MenuEntry_t * const startEntry)
+{
+    MenuEntry_t *lastRow = nullptr;
+    int32_t rowCount = 0, rowHeight = 0;
+
+    for (int32_t i = 0; i < menu->numEntries; ++i)
+    {
+        MenuEntry_t * const entry = menu->entrylist[i];
+        if (entry == nullptr || entry == mapEntry || entry == startEntry || (entry->flags & MEF_Hidden))
+            continue;
+
+        entry->format = &MEF_LevelSetupRow;
+        rowHeight = entry->getHeight();
+        lastRow = entry;
+        ++rowCount;
+    }
+
+    int32_t const step = LEVELSETUP_ROW_STEP<<16;
+    int32_t const rowsHeight = rowCount > 0 ? (rowCount - 1) * step + rowHeight : 0;
+    int32_t const rowsTop = ((LEVELSETUP_BAND_Y + (LEVELSETUP_BAND_H>>1))<<16) - (rowsHeight>>1);
+    int32_t const mapTop = (LEVELSETUP_MAP_Y<<16) - (mapEntry->getHeight()>>1);
+    int32_t const mapBottom = mapTop + mapEntry->getHeight();
+    int32_t const startTop = (LEVELSETUP_START_Y<<16) - (startEntry->getHeight()>>1);
+
+    // An entry's indent and margin are scaled by its font's zoom; the value's place (the width) is not.
+    int32_t const rowZoom = MF_LevelSetupRow.zoom;
+
+    MMF_LevelSetup.pos.y = mapTop;
+    MEF_LevelSetupRow.marginBottom = divscale16(step - rowHeight, rowZoom);
+    MEF_LevelSetupRow.indent = MEF_LevelSetupLastRow.indent = divscale16((LEVELSETUP_ROWS_X - MENU_MARGIN_CENTER)<<16, rowZoom);
+    MEF_LevelSetupRow.width = MEF_LevelSetupLastRow.width = (LEVELSETUP_ROWS_X - MENU_MARGIN_CENTER)<<16;
+
+    if (lastRow == nullptr)
+    {
+        MEF_LevelSetupMap.marginBottom = divscale16(startTop - mapBottom, mapEntry->font->zoom);
+        return;
+    }
+
+    lastRow->format = &MEF_LevelSetupLastRow;
+    MEF_LevelSetupMap.marginBottom = divscale16(rowsTop - mapBottom, mapEntry->font->zoom);
+    MEF_LevelSetupLastRow.marginBottom = divscale16(startTop - (rowsTop + rowsHeight), rowZoom);
+}
+
+// mapNum: volume * MAXLEVELS + level
+static void Menu_DrawLevelSetup(vec2_t const origin, int32_t const mapNum)
+{
+    Menu_BlackRectangle(origin.x + (LEVELSETUP_BAND_X<<16), origin.y + (LEVELSETUP_BAND_Y<<16),
+                        (320 - 2 * LEVELSETUP_BAND_X)<<16, LEVELSETUP_BAND_H<<16, 1|32);
+
+    Menu_DrawLevelThumbnail(origin.x + ((LEVELSETUP_PIC_X + (LEVELSETUP_PIC_W>>1))<<16), origin.y + ((LEVELSETUP_BAND_Y + (LEVELSETUP_BAND_H>>1))<<16),
+                            LEVELSETUP_PIC_W, mapNum / MAXLEVELS, mapNum % MAXLEVELS);
+
+    Menu_DrawReplayLevelArrow(origin.x + (LEVELSETUP_LEFT_X<<16), origin.y + ((LEVELSETUP_MAP_Y - 7)<<16), -1);
+    Menu_DrawReplayLevelArrow(origin.x + (LEVELSETUP_RIGHT_X<<16), origin.y + ((LEVELSETUP_MAP_Y + 7)<<16), 1);
+}
+
+// Fills a map row's options with the maps of the loaded game or add-on that are there to play, in their order.
+static int32_t Menu_ListContentMaps(char const ** const names, int32_t * const values)
+{
+    int32_t count = 0;
+
+    for (int32_t mapNum = 0; mapNum < g_volumeCnt * MAXLEVELS; ++mapNum)
+    {
+        auto const &mapInfo = g_mapInfo[mapNum];
+        if (mapInfo.filename == nullptr || mapInfo.name == nullptr || mapInfo.name[0] == '\0')
+            continue;
+
+        // An add-on also defines the main game's maps.
+        int32_t const volumeNum = mapNum / MAXLEVELS;
+        if ((g_addonNum == ADDON_DUKEDC && Bstrstr(mapInfo.filename, "DUKEDC") == nullptr)
+            || (g_addonNum == ADDON_NWINTER && (volumeNum != 1 || mapNum % MAXLEVELS > 7))
+            || (g_addonNum == ADDON_CARIBBEAN && Bstrstr(mapInfo.filename, "VACA") == nullptr))
+            continue;
+
+        buildvfs_kfd const file = kopen4loadfrommod(mapInfo.filename, 0);
+        if (file == buildvfs_kfd_invalid)
+            continue;
+        kclose(file);
+
+        names[count] = mapInfo.name;
+        values[count++] = mapNum;
+    }
+
+    if (count == 0)
+    {
+        names[0] = s_Undefined;
+        values[count++] = 0;
+    }
+
+    return count;
+}
+
+// The first map if the row's choice is not in its list.
+static void Menu_CheckLevelSetupMap(MenuOption_t * const object)
+{
+    for (int32_t i = 0; i < object->options->numOptions; ++i)
+        if (object->options->optionValues[i] == *object->data)
+            return;
+
+    *object->data = object->options->optionValues[0];
+}
+
+// After a game: its setup screen again, on Start. A button pressed to leave the results must not start another game.
+void Menu_OpenSetupAfterGame(MenuID_t const menuID)
+{
+    Menu_Open(myconnectindex);
+    Menu_Change(menuID);
+    if (g_currentMenu != menuID)
+        return;
+
+    auto const menu = (MenuMenu_t *)m_currentMenu->object;
+    menu->currentEntry = menu->numEntries - 1;
+    g_levelSetupStartClock = (int32_t)timerGetTicks() + 1000;
 }
 
 static int32_t Menu_FindFirstLevelWithFilename(char const * const needle, int32_t * const volume, int32_t * const level)
@@ -7318,6 +7591,17 @@ static void Menu_StartConfiguredGame(int32_t const skillIndex, int32_t const ski
     G_NewGame_EnterLevel();
 }
 
+static void Menu_StartDukeMatchGame(void)
+{
+    g_simplePendingGameMode = MENU_SIMPLE_GAMEMODE_DUKEMATCH;
+    g_simplePendingAddon = g_addonNum;
+    g_simplePendingVolume = g_dukeMatchSetupMap / MAXLEVELS;
+    g_simplePendingLevel = g_dukeMatchSetupMap % MAXLEVELS;
+
+    Menu_CommitPendingSimpleGameState();
+    Menu_StartConfiguredGame(g_dukeMatchSetupSkill, Menu_GetSkillSound(g_dukeMatchSetupSkill));
+}
+
 static void Menu_StartGameWithoutSkill(void)
 {
     if (Menu_RelaunchPendingAddonNewGame(M_SKILL.currentEntry))
@@ -7445,7 +7729,8 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
             G_CaptureSaveShot(65536);
     }
 
-    if (entry == &ME_MAIN_QUIT || entry == &ME_MAIN_QUITGAME)
+    // Quit on the title screen goes on to MENU_QUIT, which asks first.
+    if (entry == &ME_MAIN_QUITGAME)
         G_GameExit();
 
     if (entry == &ME_MAIN_QUITTOTITLE)
@@ -7474,6 +7759,11 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
 
     case MENU_PLAYERCOUNT:
         g_simplePendingLocalPlayerCount = M_PLAYERCOUNT.currentEntry + 2;
+        break;
+
+    case MENU_DUKEMATCHSETUP:
+        if (entry == &ME_DUKEMATCHSETUP_START && (int32_t)timerGetTicks() >= g_levelSetupStartClock)
+            Menu_StartDukeMatchGame();
         break;
 
     case MENU_EPISODE:
@@ -7664,6 +7954,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
         ud.setup.xdim = xres;
         ud.setup.ydim = yres;
         ud.setup.bpp = bpp;
+        Menu_SettingsChanged();
     }
     else if (entry == &ME_SOUND_RESTART)
     {
@@ -7733,6 +8024,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
         }
 
         Menu_RefreshSoundProperties();
+        Menu_SettingsChanged();
     }
     else if (entry == &ME_SAVESETUP_CLEANUP)
     {
@@ -7976,13 +8268,6 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
         else
             Menu_ApplySelectedPlayerSetup();
     }
-    else if (entry == &ME_JOYSTICK_RUMBLE ||
-             entry == &ME_JOYSTICK_LOOKINVERT ||
-             entry == &ME_JOYSTICK_AIM_ASSIST ||
-             entry == &ME_JOYSTICK_VIEW_CENTERING)
-    {
-        CONFIG_WriteSetup(0);
-    }
     else if (entry == &ME_DISPLAYSETUP_UPSCALING)
     {
         if (in3dmode())
@@ -8103,12 +8388,6 @@ static int32_t Menu_EntryRangeFloatDidModify(MenuEntry_t *entry)
     else if (entry == &ME_COLCORR_CONTRAST || entry == &ME_COLCORR_SATURATION)
     {
         videoSetPalette(ud.brightness>>2, g_player[myconnectindex].ps->palette, 0);
-    }
-    else if (entry == &ME_JOYSTICKAXIS_SENSITIVITY ||
-             entry == &ME_JOYSTICK_HORIZONTALAIMSENSITIVITY ||
-             entry == &ME_JOYSTICK_VERTICALAIMSENSITIVITY)
-    {
-        CONFIG_WriteSetup(0);
     }
 
     return 0;
@@ -8470,16 +8749,23 @@ static void Menu_Verify(int32_t input)
             r_splitscreen_brightness = 3.f;
             r_splitscreen_brightnessrecip = 1.f / r_splitscreen_brightness;
             videoSetPalette(ud.brightness>>2,g_player[myconnectindex].ps->palette,0);
+            Menu_SettingsChanged();
         }
         break;
 
     case MENU_KEYSRESETVERIFY:
         if (input)
+        {
             CONFIG_SetDefaultKeys(keydefaults);
+            Menu_SettingsChanged();
+        }
         break;
     case MENU_KEYSCLASSICVERIFY:
         if (input)
+        {
             CONFIG_SetDefaultKeys(oldkeydefaults);
+            Menu_SettingsChanged();
+        }
         break;
     case MENU_JOYDEFAULTVERIFY:
         if (input)
@@ -8490,6 +8776,7 @@ static void Menu_Verify(int32_t input)
                 CONFIG_SetSplitScreenGameControllerDefaults(Menu_GetSelectedJoystickController());
 
             Menu_PopulateJoystick();
+            Menu_SettingsChanged();
         }
         break;
     case MENU_KEYOVERRIDEVERIFY:
@@ -8568,6 +8855,7 @@ static void Menu_TextFormSubmit(char *input)
             ud.lockout = 0;
         }
 
+        Menu_SettingsChanged();
         S_PlaySound(PISTOL_BODYHIT);
         Menu_Change(MENU_GAMESETUP);
         break;
@@ -9171,7 +9459,7 @@ static void Menu_ChangingTo(Menu_t * m)
 
         MEO_GAMEMODE_SINGLE.linkID = MENU_EPISODE;
         MEO_GAMEMODE_COOPERATIVE.linkID = MENU_PLAYERCOUNT;
-        MEO_GAMEMODE_DUKEMATCH.linkID = MENU_PLAYERCOUNT;
+        MEO_GAMEMODE_DUKEMATCH.linkID = MENU_DUKEMATCHSETUP;
         ((MenuMenu_t *)m->object)->currentEntry = Menu_GetPendingSimpleGameMode();
         break;
 
@@ -9189,6 +9477,12 @@ static void Menu_ChangingTo(Menu_t * m)
         m->parentID = MENU_GAMEMODE;
         break;
     }
+
+    case MENU_DUKEMATCHSETUP:
+        if (MEOS_DUKEMATCHSETUP_MAP.numOptions == 0)
+            MEOS_DUKEMATCHSETUP_MAP.numOptions = Menu_ListContentMaps(MEOSN_DUKEMATCHSETUP_MAP, MEOSV_DUKEMATCHSETUP_MAP);
+        Menu_CheckLevelSetupMap(&MEO_DUKEMATCHSETUP_MAP);
+        break;
 
     case MENU_EPISODE:
     {
@@ -9838,7 +10132,8 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, MenuEntry_t *current
             if (entry->format->width < 0)
                 status |= MT_XRight;
 
-            if (dodraw && (status & MT_Selected) && state != 1 && (cm == nullptr || cm->menuID != MENU_LEVELREPLAY))
+            if (dodraw && (status & MT_Selected) && state != 1 && (cm == nullptr || cm->menuID != MENU_LEVELREPLAY)
+                && entry->format != &MEF_LevelSetupMap)
             {
                 if (status & MT_XCenter)
                 {
@@ -9934,15 +10229,18 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, MenuEntry_t *current
                         else
                             optiontextx -= optiontextsize.x;
 
-                        if (MOUSEACTIVECONDITIONAL(state != 1 && cm == m_currentMenu && !Menu_MouseOutsideBounds(&m_mousepos, mousex, mousey, mousewidth, height)))
+                        // a centred value without a name
+                        int32_t const optionmousex = (status & (MT_XCenter|MT_RightSide)) == MT_XCenter ? mousex - ((optiontextsize.x>>17)<<16) : mousex;
+
+                        if (MOUSEACTIVECONDITIONAL(state != 1 && cm == m_currentMenu && !Menu_MouseOutsideBounds(&m_mousepos, optionmousex, mousey, mousewidth, height)))
                         {
-                            if (MOUSEWATCHPOINTCONDITIONAL(Menu_MouseOutsideBounds(&m_prevmousepos, mousex, mousey, mousewidth, height)))
+                            if (MOUSEWATCHPOINTCONDITIONAL(Menu_MouseOutsideBounds(&m_prevmousepos, optionmousex, mousey, mousewidth, height)))
                             {
                                 menu->currentEntry = e;
                                 Menu_RunInput_Menu_MovementVerify(menu);
                             }
 
-                            if (!m_mousecaught && g_mouseClickState == MOUSE_RELEASED && !Menu_MouseOutsideBounds(&m_mousedownpos, mousex, mousey, mousewidth, height))
+                            if (!m_mousecaught && g_mouseClickState == MOUSE_RELEASED && !Menu_MouseOutsideBounds(&m_mousedownpos, optionmousex, mousey, mousewidth, height))
                             {
                                 menu->currentEntry = e;
                                 Menu_RunInput_Menu_MovementVerify(menu);
@@ -11055,6 +11353,7 @@ static int32_t Menu_RunInput_EntryOption_Modify(MenuEntry_t *entry, MenuOption_t
             *((int32_t*)object->data) = newValue;
 
         Menu_EntryOptionDidModify(entry);
+        Menu_SettingsChanged();
 
         return 0;
     }
@@ -11093,6 +11392,41 @@ static int32_t Menu_RunInput_EntryOption_Movement(MenuEntry_t *entry, MenuOption
     return Menu_RunInput_EntryOption_Modify(entry, object, newValueIndex);
 }
 
+static int32_t Menu_LevelSetupArrowClicked(int32_t const x)
+{
+    return !Menu_MouseOutsideBounds(&m_mousepos, (x - 14)<<16, (LEVELSETUP_MAP_Y - 12)<<16, 28<<16, 24<<16);
+}
+
+// L and R on a pad and the arrows with the mouse change the map from any row.
+static void Menu_LevelSetupInput(MenuEntry_t * const mapEntry)
+{
+    MenuMovement_t movement;
+
+    if (I_MenuTabLeft())
+    {
+        I_MenuTabLeftClear();
+        movement = MM_Left;
+    }
+    else if (I_MenuTabRight())
+    {
+        I_MenuTabRightClear();
+        movement = MM_Right;
+    }
+#if !defined EDUKE32_TOUCH_DEVICES
+    else if (MOUSEACTIVECONDITIONAL(!m_mousecaught && g_mouseClickState == MOUSE_RELEASED)
+             && (Menu_LevelSetupArrowClicked(LEVELSETUP_LEFT_X) || Menu_LevelSetupArrowClicked(LEVELSETUP_RIGHT_X)))
+    {
+        movement = Menu_LevelSetupArrowClicked(LEVELSETUP_LEFT_X) ? MM_Left : MM_Right;
+        m_mousecaught = 1;
+    }
+#endif
+    else
+        return;
+
+    Menu_RunInput_EntryOption_Movement(mapEntry, (MenuOption_t *)mapEntry->entry, movement);
+    S_PlaySound(KICK_HIT);
+}
+
 static int32_t Menu_RunInput_EntryOption_Activate(MenuEntry_t *entry, MenuOption_t *object)
 {
     if ((object->options->features & 2) || (object->options->numOptions > 0 && object->options->numOptions <= 5))
@@ -11129,6 +11463,8 @@ static void Menu_RunInput_EntryCustom2Col_Activate(MenuEntry_t *entry)
 
 static void Menu_RunInput_EntryRangeInt32_MovementVerify(MenuEntry_t *entry, MenuRangeInt32_t *object, int32_t newValue)
 {
+    if (*object->variable != newValue)  // (a mouse drag repeats the same value every frame)
+        Menu_SettingsChanged();
     if (!Menu_EntryRangeInt32Modify(entry, newValue))
         *object->variable = newValue;
 }
@@ -11187,6 +11523,8 @@ static void Menu_RunInput_EntryRangeInt32_Movement(MenuEntry_t *entry, MenuRange
 
 static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
 {
+    if (*object->variable != newValue)
+        Menu_SettingsChanged();
     if (!Menu_EntryRangeFloatModify(entry, newValue))
     {
         *object->variable = newValue;
@@ -11343,6 +11681,8 @@ static void Menu_RunInput_EntryString_Submit(/*MenuEntry_t *entry, */MenuString_
     {
         if (object->variable)
             strncpy(object->variable, object->editfield, object->bufsize);
+        if (g_currentMenu != MENU_SAVE)  // (saving a game writes the config itself)
+            Menu_SettingsChanged();
     }
 
     if (g_currentMenu == MENU_PLAYER && object == &MEO_PLAYER_NAME)
@@ -11934,14 +12274,17 @@ static void Menu_RunInput(Menu_t *cm)
 
                 if (!entryActivated && (I_ReturnTrigger() || I_EscapeTrigger() || Menu_RunInput_MouseReturn()))
                 {
+                    bool const keyboardMouse = KB_KeyPressed(sc_Escape) || (MOUSE_GetButtons() & M_RIGHTBUTTON);
+                    bool const padBack = !keyboardMouse && !I_EscapeTrigger() && I_ReturnTrigger();
+
                     I_ReturnTriggerClear();
                     I_EscapeTriggerClear();
                     m_mousecaught = 1;
 
                     if (cm->menuID == MENU_MAIN && (g_player[myconnectindex].ps->gm & MODE_GAME) == 0)
                     {
-                        // (a pad's B only goes back in menus)
-                        if (CONTROL_LastSeenInput != LastSeenInput::Joystick)
+                        // On the title, START is like A (I_GetUserInput) and a pad's B does nothing.
+                        if (!padBack)
                         {
                             g_noLogoAnim = 0;
                             G_DisplayLogo();
@@ -12202,6 +12545,7 @@ void M_DisplayMenus(void)
     vec2_t origin = { 0, 0 }, previousOrigin = { 0, 0 };
 
     Net_GetPackets();
+    Menu_SaveChangedSettings();
 
     if ((g_player[myconnectindex].ps->gm&MODE_MENU) == 0)
     {

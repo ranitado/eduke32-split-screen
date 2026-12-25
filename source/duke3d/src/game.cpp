@@ -1073,9 +1073,13 @@ static void G_ReadFrameIntoSaveShot(void)
 }
 
 static int32_t g_splitScreenFovOffset;
+static float g_splitScreenTallAspect;  // width / height of the tall view being drawn, 0: another one
 
 static int32_t G_GetSplitScreenFovOffset(int const playerCount, int const viewIndex)
 {
+    if (g_splitScreenTallAspect > 0.f)
+        return 0;
+
     if (playerCount == 2 || (playerCount == 3 && viewIndex == 0))
         return 20;
 
@@ -1102,7 +1106,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     if (pub > 0 || videoGetRenderMode() >= REND_POLYMOST) // JBF 20040101: redraw background always
     {
 #ifndef EDUKE32_TOUCH_DEVICES
-        if (ud.screen_size >= 8)
+        if (ud.screen_size >= 8 && !G_HaveSplitScreen())  // (its views have no border: this would cover the others)
 #endif
             G_DrawBackground();
         pub = 0;
@@ -1110,7 +1114,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
     VM_OnEvent(EVENT_DISPLAYSTART, pPlayer->i, playerNum);
 
-    if ((ud.overhead_on == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
+    if ((G_GetAutomapMode(playerNum) == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
     {
         if (g_screenCapture && pPlayer->cursectnum == -1)
             LOG_F(ERROR, "Unable to capture screenshot for savegame because player cursectnum is -1!");
@@ -1128,7 +1132,8 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
     int const playerVis = pPlayer->visibility;
     float visibilityScale = (numplayers > 1) ? 1.f : r_ambientlightrecip;
-    visibilityScale *= r_splitscreen_brightnessrecip;
+    if (G_HaveSplitScreen())
+        visibilityScale *= r_splitscreen_brightnessrecip;
 
     g_visibility = (playerVis <= 0) ? 0 : (int32_t)(playerVis * visibilityScale);
 
@@ -1198,9 +1203,21 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
                                   )));
 
         int32_t const effectiveFov = clamp<int32_t>(ud.fov + g_splitScreenFovOffset, 40, 140);
-        vr = Blrintf(float(vr) * tanf(effectiveFov * (fPI/360.f)));
+        float fovTangent = tanf(effectiveFov * (fPI/360.f));
 
-        if (!r_usenewaspect)
+        // A tall view is as wide as the FOV says, but never higher than 105 degrees (1.299: its half's tangent).
+        // The skies are only as high as a view of FOV 90 (its half's tangent: 0.75) and repeat above that.
+        if (g_splitScreenTallAspect > 0.f)
+        {
+            fovTangent = g_splitScreenTallAspect < 4.f/3.f ? min(fovTangent, 1.299f * g_splitScreenTallAspect)
+                                                           : fovTangent * g_splitScreenTallAspect * .75f;
+            parallaxstretch = Blrintf(65536.f * max(1.f, fovTangent / (g_splitScreenTallAspect * .75f)));
+        }
+
+        vr = Blrintf(float(vr) * fovTangent);
+
+        // (viewingrange has the widening of the whole screen, which a tall view doesn't have)
+        if (!r_usenewaspect || g_splitScreenTallAspect > 0.f)
             renderSetAspect(vr, yxaspect);
         else
             renderSetAspect(mulscale16(vr, viewingrange), yxaspect);
@@ -1368,11 +1385,8 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
         if (g_earthquakeTime > 0 && pPlayer->on_ground == 1)
         {
-            if (!G_HaveSplitScreen())
-            {
-                CAMERA(pos.z) += 256 - (((g_earthquakeTime)&1) << 9);
-                CAMERA(q16ang)   += fix16_from_int((2 - ((g_earthquakeTime)&2)) << 2);
-            }
+            CAMERA(pos.z) += 256 - (((g_earthquakeTime)&1) << 9);
+            CAMERA(q16ang)   += fix16_from_int((2 - ((g_earthquakeTime)&2)) << 2);
 
             P_AddForceFeedbackForPlayer(playerNum, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_TIME_SCALE);
         }
@@ -1595,9 +1609,12 @@ static bool G_DrawSplitScreenRooms(int32_t const smoothRatio)
 
         videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
         screenpeek = playerNum;
+        g_splitScreenTallAspect = G_IsTallViewport(viewport) ? viewport.width / (float)viewport.height : 0.f;
         g_splitScreenFovOffset = G_GetSplitScreenFovOffset(playerCount, viewIndex);
         G_DrawRooms(playerNum, smoothRatio);
         g_splitScreenFovOffset = 0;
+        g_splitScreenTallAspect = 0.f;
+        parallaxstretch = 0;
 
         if (playerNum == myconnectindex || (!primaryCameraSaved && viewIndex == 0))
         {
@@ -5055,10 +5072,16 @@ void G_PrintCurrentMusic(void)
     P_DoQuote(QUOTE_MUSIC, g_player[myconnectindex].ps);
 }
 
+static int32_t G_GetKeyboardMouseInputPlayer(void);
+
 void G_HandleLocalKeys(void)
 {
 //    CONTROL_ProcessBinds();
     auto &myplayer = *g_player[myconnectindex].ps;
+
+    // The map keys are for the player with the keyboard.
+    int32_t const keyboardPlayer = G_GetKeyboardMouseInputPlayer();
+    int32_t const mapPlayer = keyboardPlayer >= 0 ? keyboardPlayer : myconnectindex;
 
     if (ud.recstat == 2 || (myplayer.gm & MODE_MENU) == MODE_MENU)
     {
@@ -5077,7 +5100,7 @@ void G_HandleLocalKeys(void)
         }
     }
 
-    if (!ALT_IS_PRESSED && ud.overhead_on == 0 && (myplayer.gm & MODE_TYPE) == 0)
+    if (!ALT_IS_PRESSED && G_GetAutomapMode(mapPlayer) == 0 && (myplayer.gm & MODE_TYPE) == 0)
     {
         if (BUTTON(gamefunc_Enlarge_Screen))
         {
@@ -5158,7 +5181,7 @@ void G_HandleLocalKeys(void)
         P_DoQuote(QUOTE_CROSSHAIR_OFF-ud.crosshair, &myplayer);
     }
 
-    if (ud.overhead_on && BUTTON(gamefunc_Map_Follow_Mode))
+    if (ud.overhead_on && mapPlayer == myconnectindex && BUTTON(gamefunc_Map_Follow_Mode))
     {
         CONTROL_ClearButton(gamefunc_Map_Follow_Mode);
         ud.scrollmode = 1-ud.scrollmode;
@@ -5562,18 +5585,19 @@ FAKE_F3:
             }
         }
 
-        if (ud.overhead_on != 0)
+        if (G_GetAutomapMode(mapPlayer) != 0)
         {
+            auto &zoom = g_player[mapPlayer].ps->zoom;
             int const timerOffset = ((int) totalclock - nonsharedtimer);
             nonsharedtimer += timerOffset;
 
             if (BUTTON(gamefunc_Enlarge_Screen))
-                myplayer.zoom += mulscale6(timerOffset, max<int>(myplayer.zoom, 256));
+                zoom += mulscale6(timerOffset, max<int>(zoom, 256));
 
             if (BUTTON(gamefunc_Shrink_Screen))
-                myplayer.zoom -= mulscale6(timerOffset, max<int>(myplayer.zoom, 256));
+                zoom -= mulscale6(timerOffset, max<int>(zoom, 256));
 
-            myplayer.zoom = clamp(myplayer.zoom, 48, 2048);
+            zoom = clamp(zoom, 48, 2048);
         }
     }
 
@@ -5595,7 +5619,7 @@ FAKE_F3:
     if (BUTTON(gamefunc_Map))
     {
         CONTROL_ClearButton(gamefunc_Map);
-        G_ToggleAutomap(myconnectindex);
+        G_ToggleAutomap(mapPlayer);
 
 #ifdef __ANDROID__
         if (ud.overhead_on == 1)

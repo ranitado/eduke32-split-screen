@@ -255,6 +255,7 @@ typedef struct {
         int32_t SplitScreenJoystickRumble[MAXSPLITSCREENCONTROLLERPROFILES];
         int32_t SplitScreenSeparateKeyboardMouse;
         int32_t SplitScreenHudStyle;
+        int32_t SplitScreenTwoPlayerLayout;  // 0: horizontal split, 1: vertical
         int32_t SplitScreenPlayerInput[MAXSPLITSCREENCONTROLLERS];
         int32_t SplitScreenPlayerAutoAim[MAXSPLITSCREENCONTROLLERS];
         int32_t SplitScreenPlayerAlwaysRun[MAXSPLITSCREENCONTROLLERS];

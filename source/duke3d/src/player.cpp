@@ -168,6 +168,16 @@ static int32_t G_GetSplitScreenHalfViewportRpgXOffsetPixels(int32_t const player
     return (viewport.width >= xdim && viewport.height < ydim) ? -22 : 0;
 }
 
+// Percent. A tall view draws the weapon at the half of single player's size: bring it up to 7/8 of it.
+static int32_t G_GetTallViewWeaponScale(int32_t const playerNum)
+{
+    splitscreen_viewport_t viewport {};
+    if (G_GetSplitScreenViewportForPlayer(playerNum, &viewport) != 0 || !G_IsTallViewport(viewport))
+        return 100;
+
+    return scale(xdim, 700, viewport.width * 8);
+}
+
 static int32_t G_GetRpgAspectXOffsetPixels(int32_t const playerNum, int32_t const fourThreeOffset, int32_t const widescreenOffset)
 {
     int32_t viewportWidth = xdim;
@@ -2037,9 +2047,11 @@ static int P_DisplayFist(int const fistShade)
 
     int const baseX       = fix16_to_int(g_player[screenpeek].input.q16avel) >> 5;
     int const baseY       = klabs(pPlayer->look_ang) / 9;
-    int const fistX       = 222 + baseX - fistInc;
-    int const fistY       = 194 + baseY + (sintable[((6 + fistInc) << 7) & 2047] >> 9) + G_GetSplitScreenWeaponYOffsetPixels(screenpeek);
-    int const fistZoom    = clamp(65536 - (sintable[(512 + (fistInc << 6)) & 2047] << 2), 40920, 90612);
+    int const tallScale   = G_GetTallViewWeaponScale(screenpeek);
+    int const fistX       = 192 + scale(222 - 192 + baseX - fistInc, tallScale, 100);
+    int const fistY       = 200 + scale(194 - 200 + baseY + (sintable[((6 + fistInc) << 7) & 2047] >> 9), tallScale, 100)
+                            + G_GetSplitScreenWeaponYOffsetPixels(screenpeek);
+    int const fistZoom    = scale(clamp(65536 - (sintable[(512 + (fistInc << 6)) & 2047] << 2), 40920, 90612), tallScale, 100);
     int const fistPal     = P_GetHudPal(pPlayer);
     int       wx[2]       = { windowxy1.x, windowxy2.x };
     int const wy[2]       = { windowxy1.y, windowxy2.y };
@@ -2084,6 +2096,8 @@ static int32_t G_GetDisplayWeaponScalePercent(void)
     splitscreen_viewport_t viewport {};
     if (G_GetSplitScreenViewportForPlayer(screenpeek, &viewport) == 0 && viewport.width >= xdim && viewport.height < ydim)
         weaponScale = scale(weaponScale, 75, 100);
+    else
+        weaponScale = scale(weaponScale, G_GetTallViewWeaponScale(screenpeek), 100);
 #endif
 
     return weaponScale;
@@ -2600,7 +2614,15 @@ void P_DisplayWeapon(void)
             case RPG_WEAPON:
                 weaponX -= 94;
 
-                if (G_HaveSplitScreen())
+                if (G_GetTallViewWeaponScale(screenpeek) != 100)
+                {
+                    int const tallScale = G_GetTallViewWeaponScale(screenpeek);
+
+                    // Single player's place: the scaling around x = 192 would push it off the right edge.
+                    weaponX += G_GetRpgAspectXOffsetPixels(screenpeek, 68, 18)
+                               + (32 + scale(120, xdim, ydim) - 160) * (tallScale - 100) / tallScale;
+                }
+                else if (G_HaveSplitScreen())
                 {
                     int const widescreenOffset = 8 + G_GetSplitScreenSmallViewportRpgXOffsetPixels(screenpeek)
                                                    + G_GetSplitScreenHalfViewportRpgXOffsetPixels(screenpeek);
@@ -4104,6 +4126,12 @@ void P_SelectNextInvItem(DukePlayer_t *pPlayer)
         pPlayer->inven_icon = ICON_NONE;
 }
 
+// Neither a demo nor a network game: those must go on exactly as they were recorded or sent.
+bool G_IsLiveLocalGame(void)
+{
+    return ud.recstat == 0 && !g_netServer && !g_netClient;
+}
+
 void P_CheckWeapon(DukePlayer_t *pPlayer)
 {
     if (pPlayer->reloading || (unsigned)pPlayer->curr_weapon >= MAX_WEAPONS)
@@ -4113,14 +4141,24 @@ void P_CheckWeapon(DukePlayer_t *pPlayer)
 
     if (pPlayer->wantweaponfire >= 0)
     {
+        // The shot goes on to its end first, unless it was the last one.
+        if (G_IsLiveLocalGame() && pPlayer->kickback_pic > 0 && pPlayer->ammo_amount[pPlayer->curr_weapon] > 0)
+            return;
+
         weaponNum = pPlayer->wantweaponfire;
         pPlayer->wantweaponfire = -1;
 
         if (weaponNum == pPlayer->curr_weapon)
             return;
 
-        if ((pPlayer->gotweapon & (1<<weaponNum)) && pPlayer->ammo_amount[weaponNum] > 0)
+        if ((pPlayer->gotweapon & (1<<weaponNum))
+            && (pPlayer->ammo_amount[weaponNum] > 0 || weaponNum == KNEE_WEAPON || weaponNum == HANDREMOTE_WEAPON))
         {
+            if (weaponNum == SHRINKER_WEAPON || weaponNum == FREEZE_WEAPON)
+                pPlayer->subweapon &= ~(1 << (weaponNum == SHRINKER_WEAPON ? GROW_WEAPON : FLAMETHROWER_WEAPON));
+            else if (weaponNum == GROW_WEAPON || weaponNum == FLAMETHROWER_WEAPON)
+                pPlayer->subweapon |= (1 << weaponNum);
+
             P_AddWeapon(pPlayer, weaponNum, 1);
             return;
         }
@@ -4597,6 +4635,10 @@ static void P_ProcessWeapon(int playerNum)
         pPlayer->rapid_fire_hold = 0;
     }
 
+    // A weapon asked for during a shot comes now, before the next one.
+    if (pPlayer->wantweaponfire >= 0 && *weaponFrame == 0 && G_IsLiveLocalGame())
+        P_CheckWeapon(pPlayer);
+
     bool const doFire    = (playerBits & BIT(SK_FIRE) && (*weaponFrame) == 0);
     bool const doAltFire = g_player[playerNum].input.extbits & BIT(EK_ALT_FIRE);
     bool startFiring     = false;
@@ -4867,6 +4909,9 @@ static void P_ProcessWeapon(int playerNum)
             // the basic weapon...
             (*weaponFrame)++;
 
+            // with a weapon change waiting, a burst ends as if fire was let go
+            bool const keepFiring = TEST_SYNC_KEY(playerBits, SK_FIRE) && pPlayer->wantweaponfire < 0;
+
             if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_CHECKATRELOAD)
             {
                 if (PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == TRIPBOMB_WEAPON)
@@ -4939,7 +4984,7 @@ static void P_ProcessWeapon(int playerNum)
                     if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_AUTOMATIC &&
                             (PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike)==KNEE_WEAPON || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                     {
-                        if (TEST_SYNC_KEY(playerBits, SK_FIRE))
+                        if (keepFiring)
                         {
                             *weaponFrame =
                             (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RANDOMRESTART) ? 1 + (krand() & 3) : 1;
@@ -4952,7 +4997,7 @@ static void P_ProcessWeapon(int playerNum)
                         ((PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == KNEE_WEAPON)
                          || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                     {
-                        *weaponFrame = !!(TEST_SYNC_KEY(playerBits, SK_FIRE));
+                        *weaponFrame = keepFiring;
                     }
                 }
             }
@@ -4990,7 +5035,7 @@ static void P_ProcessWeapon(int playerNum)
                             }
                         }
 
-                        if (TEST_SYNC_KEY(playerBits, SK_FIRE) == 0 && !WW2GI && (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET))
+                        if (!keepFiring && !WW2GI && (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET))
                             *weaponFrame = PWEAPON(playerNum, pPlayer->curr_weapon, TotalTime);
 
                         if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET
@@ -4999,7 +5044,7 @@ static void P_ProcessWeapon(int playerNum)
                             && ((PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == KNEE_WEAPON)
                                 || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                         {
-                            *weaponFrame = !!(TEST_SYNC_KEY(playerBits, SK_FIRE));
+                            *weaponFrame = keepFiring;
                         }
                     }
                     else
@@ -5498,7 +5543,8 @@ void P_ProcessInput(int playerNum)
         pPlayer->ftq = 0;
     }
 
-    if (g_levelTextTime > 0)
+    // (once a tic, not once for each local player)
+    if (g_levelTextTime > 0 && (playerNum == myconnectindex || !G_HaveSplitScreen()))
         g_levelTextTime--;
 
     if (pSprite->extra <= 0 && !ud.god)

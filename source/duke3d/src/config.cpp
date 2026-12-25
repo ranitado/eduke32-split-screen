@@ -551,6 +551,7 @@ void CONFIG_SetDefaults(void)
     ud.config.JoystickAimAssist = 1;
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     ud.config.SplitScreenHudStyle = HUD_STYLE_SPLITSCREEN;
+    ud.config.SplitScreenTwoPlayerLayout = 0;
     CONFIG_SetDefaultSplitScreenInputs();
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERPROFILES; ++i)
     {
@@ -1561,6 +1562,8 @@ int CONFIG_ReadSetup(void)
     ud.weaponsharing = ud.m_weaponsharing;
     SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "HudStyle", &ud.config.SplitScreenHudStyle);
     ud.config.SplitScreenHudStyle = clamp(ud.config.SplitScreenHudStyle, 0, HUD_STYLE_COUNT - 1);
+    SCRIPT_GetNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", &ud.config.SplitScreenTwoPlayerLayout);
+    ud.config.SplitScreenTwoPlayerLayout = ud.config.SplitScreenTwoPlayerLayout != 0;
 
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseJoystick", &ud.setup.usejoystick);
     SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "UseMouse", &ud.setup.usemouse);
@@ -1819,6 +1822,7 @@ void CONFIG_WriteSetup(uint32_t flags)
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "FriendlyFire", ud.m_ffire, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "PerPlayerPickups", ud.m_weaponsharing, FALSE, FALSE);
     SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "HudStyle", ud.config.SplitScreenHudStyle, FALSE, FALSE);
+    SCRIPT_PutNumber(ud.config.scripthandle, "Game Setup", "TwoPlayerLayout", ud.config.SplitScreenTwoPlayerLayout, FALSE, FALSE);
 
     if (ud.setup.usemouse)
     {
@@ -2070,9 +2074,24 @@ static void CONFIG_GetMD4EntryName(char m[], uint8_t const * const md4)
             B_BIG32(B_UNBUF32(&md4[8])), B_BIG32(B_UNBUF32(&md4[12])));
 }
 
+// Loads the config file first if it isn't: a new empty script, once saved, would replace everything in it.
+static int32_t CONFIG_EnsureSetupScriptForProgress(int32_t const createIfMissing)
+{
+    if (ud.config.scripthandle >= 0)
+        return 1;
+
+    if (buildvfs_exists(g_setupFileName))
+        ud.config.scripthandle = SCRIPT_Load(g_setupFileName);
+
+    if (ud.config.scripthandle < 0 && createIfMissing)
+        ud.config.scripthandle = SCRIPT_Init(g_setupFileName);
+
+    return ud.config.scripthandle >= 0;
+}
+
 int32_t CONFIG_GetMapBestTime(char const * const mapname, uint8_t const * const mapmd4)
 {
-    if (!ud.config.setupread || ud.config.scripthandle < 0)
+    if (!ud.config.setupread || !CONFIG_EnsureSetupScriptForProgress(0))
         return -1;
 
     char m[37];
@@ -2094,7 +2113,7 @@ int32_t CONFIG_GetMapBestTime(char const * const mapname, uint8_t const * const 
 
 int CONFIG_SetMapBestTime(uint8_t const * const mapmd4, int32_t tm)
 {
-    if (ud.config.scripthandle < 0 && (ud.config.scripthandle = SCRIPT_Init(g_setupFileName)) < 0)
+    if (!CONFIG_EnsureSetupScriptForProgress(1))
         return -1;
 
     char m[37];
@@ -2108,20 +2127,6 @@ int CONFIG_SetMapBestTime(uint8_t const * const mapmd4, int32_t tm)
 static void CONFIG_GetSplitScreenLevelProgressKey(char * const key, size_t const keySize, int32_t const addonNum, int32_t const volumeNum, int32_t const levelNum, char const * const suffix)
 {
     Bsnprintf(key, keySize, "A%d_E%dL%d_%s", addonNum, volumeNum + 1, levelNum + 1, suffix);
-}
-
-static int32_t CONFIG_EnsureSetupScriptForProgress(int32_t const createIfMissing)
-{
-    if (ud.config.scripthandle >= 0)
-        return 1;
-
-    if (buildvfs_exists(g_setupFileName))
-        ud.config.scripthandle = SCRIPT_Load(g_setupFileName);
-
-    if (ud.config.scripthandle < 0 && createIfMissing)
-        ud.config.scripthandle = SCRIPT_Init(g_setupFileName);
-
-    return ud.config.scripthandle >= 0;
 }
 
 int32_t CONFIG_GetSplitScreenLevelProgress(int32_t const addonNum, int32_t const volumeNum, int32_t const levelNum, int32_t * const played, int32_t * const secrets, int32_t * const maxSecrets, int32_t * const bestTime)

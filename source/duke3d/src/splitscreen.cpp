@@ -42,6 +42,7 @@ static int32_t g_splitScreenActivePlayers[MAX_LOCAL_SPLITSCREEN_PLAYERS] = { 0, 
 // The input a player goes back to: not the active one while they have the keyboard because their pad is off,
 // or while somebody else's choice passes over their pad in the Player Input menu.
 static int32_t g_splitScreenOwnInput[MAX_LOCAL_SPLITSCREEN_PLAYERS] = { SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE, SPLITSCREEN_INPUT_NONE };
+static uint8_t g_playerAutomapMode[MAXPLAYERS];  // of players 2 to 4; player 1's is ud.overhead_on, which mods know
 
 static int32_t G_GetRequestedFakeMultiplayerCount(void)
 {
@@ -400,6 +401,7 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
     P_ResetPlayer(playerNum);  // (this gives a match's access cards too)
     P_ResetMultiPlayer(playerNum);
     Bmemset(g_player[playerNum].frags, 0, sizeof(g_player[playerNum].frags));
+    g_playerAutomapMode[playerNum] = 0;
     g_player[playerNum].ps->actors_killed = 0;
     g_player[playerNum].ps->secret_rooms = 0;
     g_player[playerNum].ps->oq16horiz = g_player[playerNum].ps->q16horiz;
@@ -728,6 +730,14 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
     {
         case 2:
         {
+            if (ud.config.SplitScreenTwoPlayerLayout)
+            {
+                auto const halfWidth = xdim / 2;
+                viewport->x = (viewIndex == 0) ? 0 : halfWidth;
+                viewport->width = (viewIndex == 0) ? halfWidth : (xdim - halfWidth);
+                break;
+            }
+
             auto const halfHeight = ydim / 2;
             viewport->y = (viewIndex == 0) ? 0 : halfHeight;
             viewport->height = (viewIndex == 0) ? halfHeight : (ydim - halfHeight);
@@ -769,10 +779,24 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
     return 0;
 }
 
-// The Map button of a player.
-void G_ToggleAutomap(int32_t const /*playerNum*/)
+// 0: closed, 1: over the view, 2: only the map
+int32_t G_GetAutomapMode(int32_t const playerNum)
 {
-    if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
+    if (playerNum == myconnectindex || (unsigned)playerNum >= MAXPLAYERS || !G_HaveSplitScreen())
+        return ud.overhead_on;
+
+    return g_playerAutomapMode[playerNum];
+}
+
+// The Map button of a player.
+void G_ToggleAutomap(int32_t const playerNum)
+{
+    if (playerNum != myconnectindex)
+    {
+        if ((unsigned)playerNum < MAXPLAYERS)
+            g_playerAutomapMode[playerNum] = (g_playerAutomapMode[playerNum] + 1) % 3;
+    }
+    else if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
     {
         ud.overhead_on = ud.last_overhead;
         ud.last_overhead = 0;
@@ -783,4 +807,21 @@ void G_ToggleAutomap(int32_t const /*playerNum*/)
         if (ud.overhead_on == 3) ud.overhead_on = 0;
         ud.last_overhead = ud.overhead_on;
     }
+}
+
+// The halves of the vertical two-player split. Everything that depends on the shape of a view asks this
+// and not the option.
+int32_t G_IsTallViewport(splitscreen_viewport_t const &viewport)
+{
+    return viewport.width * 4 < xdim * 3 && viewport.height * 4 >= ydim * 3;
+}
+
+// Sprites scaled to the view (RS_AUTO) follow its width and are centred in its height, so a tall view has
+// room above and below. This is how far down (16.16, in their 200 units) y = 200 is the bottom edge again.
+int32_t G_GetTallViewportYOffset(splitscreen_viewport_t const &viewport)
+{
+    if (!G_IsTallViewport(viewport))
+        return 0;
+
+    return Blrintf(6553600.f * ((float)xdim * viewport.height / ((float)viewport.width * ydim) - 1.f));
 }

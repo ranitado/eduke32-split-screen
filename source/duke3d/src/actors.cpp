@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "cmdline.h"
 #include "colmatch.h"
 #include "duke3d.h"
+#include "splitscreen.h"
 #include "input.h"
 #include "microprofile.h"
 #include "screens.h"
@@ -6437,6 +6438,12 @@ int dukeValidateSectorPlaysSound(int sect)
     return 0;
 }
 
+// Every local player in split-screen, else the one on the screen.
+static bool A_PlayerHasView(int const playerNum)
+{
+    return G_HaveSplitScreen() ? G_IsSplitScreenPlayerActive(playerNum) != 0 : playerNum == screenpeek;
+}
+
 ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
 {
     int32_t q = 0, j, k, l, m, x;
@@ -8444,7 +8451,9 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
                 if (T3(spriteNum) > T2(spriteNum))
                 {
                     T1(spriteNum) = 0;
-                    g_player[screenpeek].ps->visibility = ud.const_visibility;
+                    for (TRAVERSE_CONNECT(j))
+                        if (A_PlayerHasView(j))
+                            g_player[j].ps->visibility = ud.const_visibility;
                     break;
                 }
                 else if (T3(spriteNum) == (T2(spriteNum)>>1))
@@ -8459,17 +8468,16 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
                 }
                 else if (T3(spriteNum) > (T2(spriteNum)>>3) && T3(spriteNum) < (T2(spriteNum)>>2))
                 {
-                    if (cansee(pSprite->x,pSprite->y,pSprite->z,pSprite->sectnum,g_player[screenpeek].ps->pos.x,g_player[screenpeek].ps->pos.y,g_player[screenpeek].ps->pos.z,g_player[screenpeek].ps->cursectnum))
-                        j = 1;
-                    else j = 0;
+                    int const flash = rnd(192) && (T3(spriteNum)&1);
 
-                    if (rnd(192) && (T3(spriteNum)&1))
+                    for (TRAVERSE_CONNECT(j))
                     {
-                        if (j)
-                            g_player[screenpeek].ps->visibility = 0;
+                        auto const ps = g_player[j].ps;
+
+                        if (A_PlayerHasView(j) && cansee(pSprite->x, pSprite->y, pSprite->z, pSprite->sectnum,
+                                                         ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum))
+                            ps->visibility = flash ? 0 : ud.const_visibility;
                     }
-                    else if (j)
-                        g_player[screenpeek].ps->visibility = ud.const_visibility;
 
                     for (SPRITES_OF(STAT_DEFAULT, j))
                     {

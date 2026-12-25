@@ -2877,16 +2877,23 @@ CHECKINV1:
         // positive ones >= MAX_WEAPONS are allowed. However, the code below is
         // a bit inconsistent in checking "j".
 
-        if (pPlayer->reloading == 1)
+        // A weapon asked for during a shot or reload comes as it ends, even with fire held (P_CheckWeapon).
+        // Bombs keep their own order, and so do mods that choose the weapon themselves: their event never ran
+        // during a shot. More presses go on from the weapon asked for.
+        int const  worksLike  = PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike);
+        bool const duringShot = pPlayer->kickback_pic > 0 && G_IsLiveLocalGame() && !VM_HaveEvent(EVENT_SELECTWEAPON)
+                                && worksLike != HANDBOMB_WEAPON && worksLike != HANDREMOTE_WEAPON && worksLike != TRIPBOMB_WEAPON;
+        int const  fromWeapon = pPlayer->wantweaponfire >= 0 ? pPlayer->wantweaponfire : pPlayer->curr_weapon;
+        int const  subweapon  = pPlayer->subweapon;
+
+        if (pPlayer->reloading == 1 && !duringShot)
             weaponNum = -1;
-        else if ((uint32_t)weaponNum < 12 && pPlayer->kickback_pic == 1 && pPlayer->weapon_pos == 1)
-        {
-            pPlayer->wantweaponfire = weaponNum;
-            pPlayer->kickback_pic = 0;
-        }
+
+        if ((int32_t)weaponNum != -1 && pPlayer->kickback_pic == 0)
+            pPlayer->wantweaponfire = -1;
 
         if ((int32_t)weaponNum != -1 && pPlayer->last_pissed_time <= (GAMETICSPERSEC * 218) && pPlayer->show_empty_weapon == 0 &&
-            pPlayer->kickback_pic == 0 && pPlayer->quick_kick == 0 && sprite[pPlayer->i].xrepeat > 32 && pPlayer->access_incs == 0 &&
+            (pPlayer->kickback_pic == 0 || duringShot) && pPlayer->quick_kick == 0 && sprite[pPlayer->i].xrepeat > 32 && pPlayer->access_incs == 0 &&
             pPlayer->knee_incs == 0)
         {
             //            if(  ( p->weapon_pos == 0 || ( p->holster_weapon && p->weapon_pos == WEAPON_POS_LOWER ) ))
@@ -2895,7 +2902,7 @@ CHECKINV1:
                     weaponNum++;
                 if (weaponNum == 10 || weaponNum == 11)
                 {
-                    int currentWeapon = pPlayer->curr_weapon;
+                    int currentWeapon = fromWeapon;
 
                     weaponNum = (weaponNum == 10 ? -1 : 1);  // JBF: prev (-1) or next (1) weapon choice
                     int i = currentWeapon;
@@ -2996,7 +3003,7 @@ CHECKINV1:
                 // last used weapon will depend on subweapon
                 if (weaponNum >= 13) // alt weapon, last used weapon
                 {
-                    uint32_t const weaponNumSwitch = weaponNum == 14 ? pPlayer->last_used_weapon : pPlayer->curr_weapon;
+                    uint32_t const weaponNumSwitch = weaponNum == 14 ? pPlayer->last_used_weapon : fromWeapon;
                     switch (weaponNumSwitch)
                     {
                         case HANDREMOTE_WEAPON:
@@ -3030,7 +3037,7 @@ CHECKINV1:
                     {
                         if (screenpeek == playerNum) pus = NUMPAGES;
 
-                        if (pPlayer->curr_weapon != GROW_WEAPON && pPlayer->curr_weapon != SHRINKER_WEAPON)
+                        if (fromWeapon != GROW_WEAPON && fromWeapon != SHRINKER_WEAPON)
                         {
                             if (pPlayer->ammo_amount[GROW_WEAPON] > 0 && (pPlayer->gotweapon & (1<<GROW_WEAPON)))
                             {
@@ -3045,7 +3052,7 @@ CHECKINV1:
                             else if (pPlayer->ammo_amount[SHRINKER_WEAPON] > 0 && (pPlayer->gotweapon & (1<<SHRINKER_WEAPON)))
                                 pPlayer->subweapon &= ~(1<<GROW_WEAPON);
                         }
-                        else if (pPlayer->curr_weapon == SHRINKER_WEAPON && (pPlayer->gotweapon & (1<<GROW_WEAPON)))
+                        else if (fromWeapon == SHRINKER_WEAPON && (pPlayer->gotweapon & (1<<GROW_WEAPON)))
                         {
                             pPlayer->subweapon |= (1<<GROW_WEAPON);
                             weaponNum = GROW_WEAPON;
@@ -3058,7 +3065,7 @@ CHECKINV1:
                     {
                         if (screenpeek == playerNum) pus = NUMPAGES;
 
-                        if (pPlayer->curr_weapon != FLAMETHROWER_WEAPON && pPlayer->curr_weapon != FREEZE_WEAPON)
+                        if (fromWeapon != FLAMETHROWER_WEAPON && fromWeapon != FREEZE_WEAPON)
                         {
                             if (pPlayer->ammo_amount[FLAMETHROWER_WEAPON] > 0 && (pPlayer->gotweapon & (1<<FLAMETHROWER_WEAPON)))
                             {
@@ -3073,7 +3080,7 @@ CHECKINV1:
                             else if (pPlayer->ammo_amount[FREEZE_WEAPON] > 0 && (pPlayer->gotweapon & (1<<FREEZE_WEAPON)))
                                 pPlayer->subweapon &= ~(1<<FLAMETHROWER_WEAPON);
                         }
-                        else if (pPlayer->curr_weapon == FREEZE_WEAPON && (pPlayer->gotweapon & (1<<FLAMETHROWER_WEAPON)))
+                        else if (fromWeapon == FREEZE_WEAPON && (pPlayer->gotweapon & (1<<FLAMETHROWER_WEAPON)))
                         {
                             pPlayer->subweapon |= (1<<FLAMETHROWER_WEAPON);
                             weaponNum = FLAMETHROWER_WEAPON;
@@ -3082,7 +3089,17 @@ CHECKINV1:
                             pPlayer->subweapon &= ~(1<<FLAMETHROWER_WEAPON);
                     }
 
-                    if (pPlayer->holster_weapon)
+                    if (duringShot)
+                    {
+                        pPlayer->subweapon = subweapon;  // set as the change is made
+
+                        if (weaponNum == (uint32_t)pPlayer->curr_weapon)
+                            pPlayer->wantweaponfire = -1;
+                        else if ((pPlayer->gotweapon & (1<<weaponNum))
+                                 && (pPlayer->ammo_amount[weaponNum] > 0 || weaponNum == KNEE_WEAPON || weaponNum == HANDREMOTE_WEAPON))
+                            pPlayer->wantweaponfire = weaponNum;
+                    }
+                    else if (pPlayer->holster_weapon)
                     {
                         playerBits |= BIT(SK_HOLSTER);
                         pPlayer->weapon_pos = WEAPON_POS_LOWER;

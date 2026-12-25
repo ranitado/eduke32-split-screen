@@ -62,7 +62,7 @@ void G_QuitIfStartupEscapePressed(void)
 
 static void G_DrawStartupVersionText(void)
 {
-    minitext(1, 193, "V0.6", 0, 2 + 8 + 16 + 128);
+    minitext(1, 193, SPLITSCREEN_MOD_VERSION, 0, 2 + 8 + 16 + 128);
 }
 
 ////////// OFTEN-USED FEW-LINERS //////////
@@ -371,9 +371,12 @@ static void G_DrawCameraText(int16_t i)
     else
     {
         int32_t flipbits = ((int32_t) totalclock<<1)&48;
+        splitscreen_viewport_t viewport {};
+        bool const tall = G_GetSplitScreenViewport(G_GetSplitScreenViewForPlayer(screenpeek), &viewport) == 0 && G_IsTallViewport(viewport);
+        int32_t const extraRows = tall ? 128 : 0;
 
         for (bssize_t x=-64; x<394; x+=64)
-            for (bssize_t y=0; y<200; y+=64)
+            for (bssize_t y=-extraRows; y<200+extraRows; y+=64)
                 rotatesprite_win(ksgn(x)*(klabs(x)<<16), y<<16, 65536L, 0, STATIC, 0, 0, 2+flipbits);
     }
 }
@@ -400,7 +403,7 @@ static inline void G_MoveClouds(void)
 static void G_DrawCrosshairForPlayer(int32_t const playerNum)
 {
     auto const pPlayer = g_player[playerNum].ps;
-    if (pPlayer == nullptr || pPlayer->newowner != -1 || ud.overhead_on != 0 || !ud.crosshair || ud.camerasprite != -1)
+    if (pPlayer == nullptr || pPlayer->newowner != -1 || G_GetAutomapMode(playerNum) != 0 || !ud.crosshair || ud.camerasprite != -1)
         return;
 
     ud.returnvar[0] = (160 << 16) - (pPlayer->look_ang << 15);
@@ -414,6 +417,10 @@ static void G_DrawCrosshairForPlayer(int32_t const playerNum)
     uint8_t crosshairPal = CROSSHAIR_PAL;
     uint32_t crosshairBits = 1 | 2;
     uint32_t crosshairScale = divscale16(ud.crosshairscale, 100);
+
+    splitscreen_viewport_t viewport {};
+    if (G_GetSplitScreenViewport(G_GetSplitScreenViewForPlayer(playerNum), &viewport) == 0 && G_IsTallViewport(viewport))
+        crosshairScale = scale(crosshairScale, xdim, viewport.width);  // single player's size
 
     auto const oldAspect = yxaspect;
     if (FURY)
@@ -552,6 +559,8 @@ static int32_t G_GetSplitScreenMiniHudScale(splitscreen_viewport_t const &viewpo
         scale = ::scale(scale, 3, 4);
     else if (viewport.x == 0 && viewport.width == xdim && viewport.height < ydim)
         scale = ::scale(scale, 4, 3);
+    else if (G_IsTallViewport(viewport))
+        scale = ::scale(scale, 6, 5);
 
     return scale;
 }
@@ -718,6 +727,35 @@ static void G_DrawSplitScreenMiniHud(int32_t const playerNum, splitscreen_viewpo
         rotatesprite(accessX, G_ScaleSplitScreenHudY(viewport, 180, hudScale), accessScale, 0, ACCESSCARD, 0, 0, RS_TOPLEFT, x1, y1, x2, y2);
 }
 
+// Black, opaque.
+static void G_FillScreenRect(int32_t const x, int32_t const y, int32_t const width, int32_t const height)
+{
+#ifdef USE_OPENGL
+    if (videoGetRenderMode() >= REND_POLYMOST)
+    {
+        renderDisableFog();
+        polymost_useColorOnly(true);
+        polymostSet2dView();
+
+        buildgl_setDisabled(GL_ALPHA_TEST);
+        buildgl_setDisabled(GL_DEPTH_TEST);
+        buildgl_setDisabled(GL_BLEND);
+        glColor4ub(0, 0, 0, 255);
+        glRecti(x, y, x + width, y + height);
+        glColor4ub(255, 255, 255, 255);
+
+        polymost_useColorOnly(false);
+        renderEnableFog();
+        return;
+    }
+#endif
+
+    for (int row = y; row < y + height; ++row)
+        renderDrawLine(x << 12, row << 12, (x + width - 1) << 12, row << 12, blackcol);
+}
+
+static void G_DrawAutomap(DukePlayer_t *pp, splitscreen_viewport_t const *viewport);
+
 static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 {
     splitscreen_viewport_t viewport {};
@@ -745,18 +783,29 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 
     auto const pPlayer = g_player[playerNum].ps;
 
-    if (ud.camerasprite == -1 && ud.overhead_on != 2)
+    int32_t const mapMode = G_GetAutomapMode(playerNum);
+
+    if (ud.camerasprite == -1 && mapMode != 2)
     {
         if (pPlayer->newowner >= 0)
             G_DrawCameraText(pPlayer->newowner);
         else
         {
+            // The weapon, the mask and what a mod draws with them stay at the bottom of a tall view.
+            int32_t const tallYOffset = G_GetTallViewportYOffset(viewport);
+            rotatesprite_y_offset += tallYOffset;
+
             P_DisplayWeapon();
 
             if (pPlayer->over_shoulder_on == 0)
                 P_DisplayScuba();
+
+            rotatesprite_y_offset -= tallYOffset;
         }
     }
+
+    if (ud.camerasprite == -1 && mapMode > 0)
+        G_DrawAutomap(pPlayer, &viewport);
 
     if (pPlayer->invdisptime > 0)
         G_DrawInventory(pPlayer);
@@ -777,7 +826,7 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
     screenpeek = savedPeek;
 }
 
-static void G_DrawOverheadMap(int32_t cposx, int32_t cposy, int32_t czoom, int16_t cang)
+static void G_DrawOverheadMap(int32_t cposx, int32_t cposy, int32_t czoom, int16_t cang, vec2_t const &playerPos)
 {
     int32_t i, j, k, l, x1, y1, x2=0, y2=0, x3, y3, x4, y4, ox, oy, xoff, yoff;
     int32_t dax, day, cosang, sinang, xspan, yspan, sprx, spry;
@@ -1043,7 +1092,8 @@ static void G_DrawOverheadMap(int32_t cposx, int32_t cposy, int32_t czoom, int16
 
     for (TRAVERSE_CONNECT(p))
     {
-        if (ud.scrollmode && p == screenpeek) continue;
+        if (ud.scrollmode && p == screenpeek && p == myconnectindex) continue;
+        if (G_HaveSplitScreen() && !G_IsSplitScreenPlayerActive(p)) continue;
 
         auto const pPlayer = g_player[p].ps;
         auto const pSprite = (uspriteptr_t)&sprite[pPlayer->i];
@@ -1078,8 +1128,117 @@ static void G_DrawOverheadMap(int32_t cposx, int32_t cposy, int32_t czoom, int16
             if (j < 22000) j = 22000;
             else if (j > (65536<<1)) j = (65536<<1);
 
-            rotatesprite_win((x1<<4)+(xdim<<15), (y1<<4)+(ydim<<15), j, daang, i, pSprite->shade,
+            rotatesprite_win(p == screenpeek ? playerPos.x : (x1<<4)+(xdim<<15), p == screenpeek ? playerPos.y : (y1<<4)+(ydim<<15), j, daang, i, pSprite->shade,
                 P_GetOverheadPal(pPlayer), 0);
+        }
+    }
+}
+
+// The automap of the player at screenpeek; "viewport": his view in split-screen, else nullptr.
+static void G_DrawAutomap(DukePlayer_t * const pp, splitscreen_viewport_t const * const viewport)
+{
+    int32_t const mapMode = G_GetAutomapMode(screenpeek);
+    // smoothratio = min(max(smoothratio,0),65536);
+    int32_t const smoothratio = calc_smoothratio(totalclock, ototalclock);
+    int32_t cposx, cposy, cang;
+
+    G_DoInterpolations(smoothratio);
+
+    if (ud.scrollmode == 0 || screenpeek != myconnectindex)
+    {
+        if (pp->newowner == -1 && !ud.pause_on)
+        {
+            cposx = pp->opos.x + mulscale16(pp->pos.x-pp->opos.x, smoothratio);
+            cposy = pp->opos.y + mulscale16(pp->pos.y-pp->opos.y, smoothratio);
+            cang = fix16_to_int(pp->oq16ang) + mulscale16((fix16_to_int(pp->q16ang+F16(1024)-pp->oq16ang)&2047)-1024, smoothratio);
+        }
+        else
+        {
+            cposx = pp->opos.x;
+            cposy = pp->opos.y;
+            cang = fix16_to_int(pp->oq16ang);
+        }
+    }
+    else
+    {
+#ifdef __ANDROID__
+        CONTROL_Android_ScrollMap(&ud.fola, &ud.folx, &ud.foly, &pp->zoom);
+#else
+        if (!ud.pause_on)
+        {
+            ud.fola += ud.folavel>>3;
+            ud.folx += (ud.folfvel*sintable[(512-ud.fola)&2047] + ud.folsvel*sintable[(ud.fola)&2047])>>14;
+            ud.foly += (ud.folfvel*sintable[(1024-ud.fola)&2047] + ud.folsvel*sintable[(ud.fola-512)&2047])>>14;
+        }
+#endif
+        cposx = ud.folx;
+        cposy = ud.foly;
+        cang = ud.fola;
+    }
+
+    vec2_t playerPos = { xdim<<15, ydim<<15 };
+    int32_t zoom = pp->zoom;
+
+    if (viewport)
+    {
+        // as much of the map as on a whole screen
+        zoom = max<int32_t>(1, Blrintf(zoom * min(viewport->width / (double)xdim, viewport->height / (double)ydim)));
+
+        // The map is drawn around the middle of the screen: take the place there that has the player in
+        // the middle of his view.
+        playerPos = { (viewport->x<<16) + (viewport->width<<15), (viewport->y<<16) + (viewport->height<<15) };
+
+        double const dx = (playerPos.x - (xdim<<15)) * (16384.0 / 65536.0) / zoom;
+        double const dy = (playerPos.y - (ydim<<15)) * (16384.0 / 65536.0) / zoom;
+        double const cosine = sintable[(-cang)&2047] * (1.0/16384.0), sine = sintable[(1536-cang)&2047] * (1.0/16384.0);
+
+        cposx -= Blrintf(dx * cosine + dy * sine);
+        cposy -= Blrintf(dy * cosine - dx * sine);
+    }
+
+    if (mapMode == 2)
+    {
+        if (viewport)
+            G_FillScreenRect(viewport->x, viewport->y, viewport->width, viewport->height);
+        else
+        {
+            videoClearViewableArea(0L);
+#ifdef USE_OPENGL
+            if (videoGetRenderMode() >= REND_POLYMOST)
+            {
+                G_DrawBackground(); // Necessary GL fills the entire screen with black
+            }
+#endif
+        }
+        renderDrawMapView(cposx, cposy, zoom, cang);
+    }
+    G_DrawOverheadMap(cposx, cposy, zoom, cang, playerPos);
+
+    G_RestoreInterpolations();
+
+    int32_t const textret = VM_OnEvent(EVENT_DISPLAYOVERHEADMAPTEXT, pp->i, screenpeek);
+
+    if (textret == 0 && mapMode == 2)
+    {
+        const int32_t a = (ud.screen_size > 0) ? 147 : 179;
+        char const * levelname = g_mapInfo[ud.volume_number*MAXLEVELS + ud.level_number].name;
+        char const * const volumename = G_HaveUserMap() || (G_GetLogoFlags() & LOGO_HIDEEPISODE) ? NULL : g_volumeNames[ud.volume_number];
+
+        if (G_HaveUserMap())
+            levelname = boardfilename;
+
+        if (viewport)
+        {
+            int32_t const x2 = viewport->x + viewport->width - 1, y2 = viewport->y + viewport->height - 1;
+            int32_t const scale = G_GetSplitScreenMiniHudScale(*viewport);
+            G_DrawSplitScreenHudMiniText(*viewport, 5, a+6, volumename, 0, viewport->x, viewport->y, x2, y2, scale);
+            G_DrawSplitScreenHudMiniText(*viewport, 5, a+6+6, levelname, 0, viewport->x, viewport->y, x2, y2, scale);
+        }
+        else
+        {
+            if (volumename)
+                minitext(5, a+6, volumename, 0, 2+8+16+256);
+            minitext(5, a+6+6, levelname, 0, 2+8+16+256);
         }
     }
 }
@@ -1384,7 +1543,6 @@ void G_DisplayRest(int32_t smoothratio)
     auto const pp2View = legacySharedSplitTint ? G_GetSplitScreenPlayer(1) : -1;
     auto const pp2 = pp2View >= 0 ? g_player[pp2View].ps : NULL;
 #endif
-    int32_t cposx, cposy, cang;
 
 #ifdef USE_OPENGL
     // this takes care of fullscreen tint for OpenGL
@@ -1502,9 +1660,12 @@ void G_DisplayRest(int32_t smoothratio)
         return;
     }
 
-    i = pp->cursectnum;
-    if (i > -1)
+    // the automap learns the sectors that any of the players walks through
+    for (int viewIndex = 0; viewIndex < (haveSplitScreen ? G_GetSplitScreenPlayerCount() : 1); ++viewIndex)
     {
+        i = haveSplitScreen ? g_player[G_GetSplitScreenPlayer(viewIndex)].ps->cursectnum : pp->cursectnum;
+        if (i < 0) continue;
+
         const walltype *wal = &wall[sector[i].wallptr];
 
         bitmap_set(show2dsector, i);
@@ -1522,7 +1683,7 @@ void G_DisplayRest(int32_t smoothratio)
 
     if (ud.camerasprite == -1)
     {
-        if (ud.overhead_on != 2)
+        if (ud.overhead_on != 2 || haveSplitScreen)
         {
             if (!haveSplitScreen)
             {
@@ -1539,72 +1700,8 @@ void G_DisplayRest(int32_t smoothratio)
             G_MoveClouds();
         }
 
-        if (ud.overhead_on > 0)
-        {
-            // smoothratio = min(max(smoothratio,0),65536);
-            smoothratio = calc_smoothratio(totalclock, ototalclock);
-            G_DoInterpolations(smoothratio);
-
-            if (ud.scrollmode == 0)
-            {
-                if (pp->newowner == -1 && !ud.pause_on)
-                {
-                    cposx = pp->opos.x + mulscale16(pp->pos.x-pp->opos.x, smoothratio);
-                    cposy = pp->opos.y + mulscale16(pp->pos.y-pp->opos.y, smoothratio);
-                    cang = fix16_to_int(pp->oq16ang) + mulscale16((fix16_to_int(pp->q16ang+F16(1024)-pp->oq16ang)&2047)-1024, smoothratio);
-                }
-                else
-                {
-                    cposx = pp->opos.x;
-                    cposy = pp->opos.y;
-                    cang = fix16_to_int(pp->oq16ang);
-                }
-            }
-            else
-            {
-#ifdef __ANDROID__
-                CONTROL_Android_ScrollMap(&ud.fola, &ud.folx, &ud.foly, &pp->zoom);
-#else
-                if (!ud.pause_on)
-                {
-                    ud.fola += ud.folavel>>3;
-                    ud.folx += (ud.folfvel*sintable[(512-ud.fola)&2047] + ud.folsvel*sintable[(ud.fola)&2047])>>14;
-                    ud.foly += (ud.folfvel*sintable[(1024-ud.fola)&2047] + ud.folsvel*sintable[(ud.fola-512)&2047])>>14;
-                }
-#endif
-                cposx = ud.folx;
-                cposy = ud.foly;
-                cang = ud.fola;
-            }
-
-            if (ud.overhead_on == 2)
-            {
-                videoClearViewableArea(0L);
-#ifdef USE_OPENGL
-                if (videoGetRenderMode() >= REND_POLYMOST)
-                {
-                    G_DrawBackground(); // Necessary GL fills the entire screen with black
-                }
-#endif
-                renderDrawMapView(cposx, cposy, pp->zoom, cang);
-            }
-            G_DrawOverheadMap(cposx, cposy, pp->zoom, cang);
-
-            G_RestoreInterpolations();
-
-            int32_t const textret = VM_OnEvent(EVENT_DISPLAYOVERHEADMAPTEXT, g_player[screenpeek].ps->i, screenpeek);
-
-            if (textret == 0 && ud.overhead_on == 2)
-            {
-                const int32_t a = (ud.screen_size > 0) ? 147 : 179;
-                char const * levelname = g_mapInfo[ud.volume_number*MAXLEVELS + ud.level_number].name;
-                if (G_HaveUserMap())
-                    levelname = boardfilename;
-                else if (!(G_GetLogoFlags() & LOGO_HIDEEPISODE))
-                    minitext(5, a+6, g_volumeNames[ud.volume_number], 0, 2+8+16+256);
-                minitext(5, a+6+6, levelname, 0, 2+8+16+256);
-            }
-        }
+        if (!haveSplitScreen && ud.overhead_on > 0)
+            G_DrawAutomap(pp, nullptr);
     }
 
     if (haveSplitScreen)
@@ -1620,6 +1717,13 @@ void G_DisplayRest(int32_t smoothratio)
 
         screenpeek = savedPeek;
         videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
+
+        splitscreen_viewport_t viewport {};
+        if (splitPlayerCount == 2 && G_GetSplitScreenViewport(1, &viewport) == 0 && G_IsTallViewport(viewport))
+        {
+            int32_t const dividerWidth = max<int32_t>(2, xdim / 960);
+            G_FillScreenRect(viewport.x - dividerWidth / 2, 0, dividerWidth, ydim);
+        }
     }
     else
     {
@@ -1677,7 +1781,20 @@ void G_DisplayRest(int32_t smoothratio)
                     ? currentboardfilename
                     : g_mapInfo[(ud.volume_number*MAXLEVELS) + ud.level_number].name;
 
-            menutext_(160<<16, (90+16+8)<<16, -g_levelTextTime+22/*quotepulseshade*/, fn, o, TEXT_XCENTER);
+            for (int viewIndex = 0; viewIndex < G_GetSplitScreenPlayerCount(); ++viewIndex)
+            {
+                splitscreen_viewport_t viewport {};
+                if (G_GetSplitScreenViewport(viewIndex, &viewport) != 0)
+                    continue;
+
+                int32_t const scale = G_GetSplitScreenMiniHudScale(viewport);
+                G_ScreenText(MF_Redfont.tilenum, (viewport.x << 16) + (viewport.width << 15),
+                             (viewport.y << 16) + (viewport.height << 15) + mulscale16((90+16+8-100-12) << 16, scale),
+                             mulscale16(MF_Redfont.zoom, scale), 0, 0, fn, -g_levelTextTime+22, MF_Redfont.pal,
+                             (o & ~(RS_AUTO | RS_NOCLIP)) | ROTATESPRITE_FULL16, 0, MF_Redfont.emptychar.x, MF_Redfont.emptychar.y,
+                             MF_Redfont.between.x, MF_Redfont.between.y, MF_Redfont.textflags | TEXT_LITERALESCAPE | TEXT_XCENTER,
+                             viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
+            }
         }
     }
 
