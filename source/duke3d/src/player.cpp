@@ -4445,17 +4445,18 @@ void P_FragPlayer(int playerNum)
                 g_player[playerNum].frags[playerNum]++;  // deaths
             }
 
-            if (playerNum == screenpeek)
+            if (playerNum == screenpeek || G_HaveSplitScreen())
             {
                 char killerName[MAXPLAYERNAME];
                 Bsprintf(apStrings[QUOTE_RESERVED], "Killed by %s", P_GetPlayerDisplayName(pPlayer->frag_ps, killerName, sizeof(killerName)));
-                P_DoQuote(QUOTE_RESERVED, pPlayer);
+                P_DoKillQuote(QUOTE_RESERVED, playerNum);
             }
-            else
+
+            if (playerNum != screenpeek || G_HaveSplitScreen())
             {
                 char victimName[MAXPLAYERNAME];
                 Bsprintf(apStrings[QUOTE_RESERVED2], "Killed %s", P_GetPlayerDisplayName(playerNum, victimName, sizeof(victimName)));
-                P_DoQuote(QUOTE_RESERVED2, g_player[pPlayer->frag_ps].ps);
+                P_DoKillQuote(QUOTE_RESERVED2, pPlayer->frag_ps);
             }
 
             if (ud.obituaries)

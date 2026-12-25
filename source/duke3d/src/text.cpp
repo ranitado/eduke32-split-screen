@@ -596,6 +596,15 @@ void G_PrintGameQuotes(int32_t snum)
     }
 }
 
+// The kill messages of all players share two quotes, so each split-screen view keeps its own text.
+static char s_killQuote[MAXPLAYERS][64];
+
+void P_DoKillQuote(int32_t quoteNum, int32_t playerNum)
+{
+    Bstrncpyz(s_killQuote[playerNum], apStrings[quoteNum], sizeof(s_killQuote[playerNum]));
+    P_DoQuote(quoteNum, g_player[playerNum].ps);
+}
+
 void G_PrintGameQuotesInViewport(int32_t snum, int32_t x1, int32_t y1, int32_t x2, int32_t y2)
 {
     if ((unsigned)snum >= MAXPLAYERS || g_player[snum].ps == nullptr || x2 < x1 || y2 < y1)
@@ -634,7 +643,9 @@ void G_PrintGameQuotesInViewport(int32_t snum, int32_t x1, int32_t y1, int32_t x
         if (reservedQuote)
             y = (y1 << 16) + mulscale16(70 << 16, yScale);
 
-        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, apStrings[ps->ftq], primaryZoom, textsh(k), 0, texto(k), texta(k),
+        bool const isKillQuote = (ps->ftq == QUOTE_RESERVED || ps->ftq == QUOTE_RESERVED2) && s_killQuote[snum][0] != '\0';
+
+        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, isKillQuote ? s_killQuote[snum] : apStrings[ps->ftq], primaryZoom, textsh(k), 0, texto(k), texta(k),
                                               MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y,
                                               MF_Bluefont.between.x, MF_Bluefont.between.y,
                                               MF_Bluefont.textflags | TEXT_XCENTER, x1, y1, x2, y2).y
