@@ -3970,6 +3970,10 @@ ACTOR_STATIC void G_MoveTransports(void)
 #endif
                                 for (int TRAVERSE_CONNECT(otherPlayer))
                                 {
+                                    // Friendly fire off: arriving does not kill the team mate who stands there.
+                                    if (!ud.ffire && otherPlayer != playerNum && GTFLAGS(GAMETYPE_PLAYERSFRIENDLY))
+                                        continue;
+
                                     if (g_player[otherPlayer].ps->cursectnum == sprite[OW(spriteNum)].sectnum)
                                     {
                                         g_player[otherPlayer].ps->frag_ps         = playerNum;
