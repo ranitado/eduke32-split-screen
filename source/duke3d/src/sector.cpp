@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "input.h"
 #include "menus.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 // PRIMITIVE
 
@@ -599,6 +600,9 @@ void G_OperateSectors(int sectNum, int spriteNum)
     int32_t j=0;
     int32_t i;
     sectortype *const pSector = &sector[sectNum];
+
+    if (Survival_KeepDoorOpen(sectNum))
+        return;
 
     switch (pSector->lotag & (uint16_t)~49152u)
     {
@@ -3305,11 +3309,15 @@ void P_CheckSectors(int playerNum)
                 return;
 
             case UINT16_MAX:
+                if (g_survivalMode)  // no exit ends a Survival game
+                    return;
                 pSector->lotag = 0;
                 P_EndLevel();
                 return;
 
             case UINT16_MAX-1:
+                if (g_survivalMode)
+                    return;
                 pSector->lotag           = 0;
                 pPlayer->timebeforeexit  = GAMETICSPERSEC * 8;
                 pPlayer->customexitsound = pSector->hitag;
@@ -3486,6 +3494,9 @@ void P_CheckSectors(int playerNum)
 
             case NUKEBUTTON__:
             {
+                if (g_survivalMode)
+                    return;
+
                 int wallNum;
 
                 P_FindWall(pPlayer, &wallNum);

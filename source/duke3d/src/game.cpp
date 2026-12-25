@@ -46,6 +46,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sounds.h"
 #include "splitscreen.h"
 #include "splitscreen_input.h"
+#include "survival.h"
 
 #ifdef __ANDROID__
 #include "android.h"
@@ -134,7 +135,7 @@ static uint8_t g_localPerPlayerPickupMask[MAXPLAYERS][bitmap_size(MAXSPRITES)];
 
 int32_t G_LocalPerPlayerPickupsEnabled(void)
 {
-    return ud.weaponsharing && ud.coop == 1 && g_fakeMultiMode > 1;
+    return ud.weaponsharing && ud.coop == 1 && g_fakeMultiMode > 1 && !g_survivalMode;
 }
 
 int32_t G_IsLocalPerPlayerPickup(int32_t picnum)
@@ -1579,10 +1580,17 @@ static bool G_DrawSplitScreenRooms(int32_t const smoothRatio)
         if (G_GetSplitScreenViewport(viewIndex, &viewport) != 0 || viewport.width <= 0 || viewport.height <= 0)
             continue;
 
+        // Survival: black while waiting to enter (its HUD paints that); a dead player watches a team mate.
+        if (Survival_PlayerParked(playerNum))
+            continue;
+
+        int const watched      = Survival_WatchedPlayer(playerNum);
+        int const roomsPlayer  = watched >= 0 ? watched : playerNum;
+
         videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
-        screenpeek = playerNum;
+        screenpeek = roomsPlayer;
         g_splitScreenFovOffset = G_GetSplitScreenFovOffset(playerCount, viewIndex);
-        G_DrawRooms(playerNum, smoothRatio);
+        G_DrawRooms(roomsPlayer, smoothRatio);
         g_splitScreenFovOffset = 0;
 
         if (playerNum == myconnectindex || (!primaryCameraSaved && viewIndex == 0))
@@ -5365,6 +5373,13 @@ void G_HandleLocalKeys(void)
                 KB_ClearKeyDown(sc_F2);
 
 FAKE_F2:
+                if (g_survivalMode)
+                {
+                    Bstrcpy(apStrings[QUOTE_RESERVED4], "Can't save in Survival");
+                    P_DoQuote(QUOTE_RESERVED4, &myplayer);
+                    return;
+                }
+
                 if (sprite[myplayer.i].extra <= 0)
                 {
                     P_DoQuote(QUOTE_SAVE_DEAD, &myplayer);
@@ -6738,6 +6753,7 @@ void G_UpdatePlayerFromMenu(void)
 
 void G_BackToMenu(void)
 {
+    Survival_EndForMenu("back to the title");
     boardfilename[0] = 0;
     if (ud.recstat == 1) G_CloseDemoWrite();
     ud.warp_on = 0;
@@ -6782,6 +6798,27 @@ static int G_EndOfLevel(void)
 
     P_SetGamePalette(&p, BASEPAL, 0);
     P_UpdateScreenPal(&p);
+
+    if (g_survivalMode)
+    {
+        int32_t playAgain = 1;  // (a restarted level: from its first wave)
+
+        if (p.gm & MODE_EOL)
+        {
+            ready2send = 0;
+            Survival_ResultsScreen();
+            playAgain = Survival_LevelEnded() == 1;
+        }
+
+        if (playAgain)
+        {
+            Survival_StartGame();
+            return 1;
+        }
+
+        G_BackToMenu();
+        return 2;
+    }
 
     if (p.gm & MODE_EOL)
     {
@@ -7629,6 +7666,8 @@ MAIN_LOOP_RESTART:
         g_splitScreenResumeNewGame = 0;
         Menu_ResumeNewGameAfterAddonRelaunch(gameMode, playerCount, volumeNum, levelNum, skillNum);
     }
+    else if (Survival_ConsumeCommandLineStart())
+        ud.warp_on = 2;
 
     if(g_netClient)
     {
@@ -7760,6 +7799,10 @@ MAIN_LOOP_RESTART:
                         g_frameJustDrawn = false;
                         Net_GetPackets();
                         G_DoMoveThings();
+
+                        // Survival soak tests (sv_speed): more game tics per frame.
+                        for (int i = 1; g_survivalMode && i < g_survivalSpeed && (myplayer.gm & (MODE_GAME|MODE_EOL|MODE_RESTART)) == MODE_GAME; i++)
+                            G_DoMoveThings();
                     }
 
                 }
@@ -7782,6 +7825,7 @@ MAIN_LOOP_RESTART:
         g_gameUpdateAndDrawTime = g_gameUpdateTime + (double)g_lastFrameDuration * 1000.0 / (double)timerGetNanoTickRate();
 
         G_DoCheats();
+        Survival_MainLoopUpdate();
 
         if (myplayer.gm & MODE_NEWGAME)
             goto MAIN_LOOP_RESTART;
@@ -7946,6 +7990,7 @@ int G_DoMoveThings(void)
     {
         g_globalRandom = krand();
         A_MoveDummyPlayers();//ST 13
+        Survival_Tick();
     }
 
     for (bssize_t TRAVERSE_CONNECT(i))

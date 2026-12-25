@@ -716,6 +716,7 @@ static int32_t s_emperorHalfH;  // the Cycloid Emperor's; its clip distance is a
 // 0: not there, or not what it is in the game's own script (a CON mod): that skill stays off.
 static int32_t s_aiEnforcerJump, s_aiEnforcerWalk, s_aiEnforcerFlee, s_aiProtectorJump;
 static int32_t s_aiTrooperJetpack, s_aiTrooperWalk, s_aiTrooperHide, s_moveItemTaken;
+static int32_t s_actionPigLying, s_actionBossDead[3];
 
 static int32_t Sv_ScriptLabel(char const *const name)
 {
@@ -745,6 +746,10 @@ static void Sv_FindScriptParts(void)
     s_aiTrooperWalk    = Sv_ScriptAi("AITROOPSEEKENEMY", seekplayer);
     s_aiTrooperHide    = Sv_ScriptAi("AITROOPHIDE", 0);
     s_moveItemTaken    = Sv_ScriptLabel("RESPAWN_ACTOR_FLAG");
+    s_actionPigLying    = Sv_ScriptLabel("APIGDIVESHOOT");
+    s_actionBossDead[0] = Sv_ScriptLabel("ABOSS1DEAD");
+    s_actionBossDead[1] = Sv_ScriptLabel("ABOSS2DEAD");
+    s_actionBossDead[2] = Sv_ScriptLabel("ABOSS3DEAD");
     OSD_Printf("SV: script parts: Enforcer jump %d walk %d flee %d, Protector Drone jump %d, trooper jetpack %d walk %d cloak %d, taken items %d\n",
                s_aiEnforcerJump, s_aiEnforcerWalk, s_aiEnforcerFlee, s_aiProtectorJump, s_aiTrooperJetpack, s_aiTrooperWalk, s_aiTrooperHide, s_moveItemTaken);
 }
@@ -10887,6 +10892,7 @@ void Survival_OnLevelEntered(void)
     s_state = SV_STATE_PREGAME;
     s_wave = s_startWave - 1;
     Sv_LoadEmperorField();
+    Sv_FindScriptParts();
 
     Sv_SealSecretDoors();  // (before the enemies' ways are worked out)
     Sv_AddDukeMatchSpawns();
@@ -11319,12 +11325,35 @@ void Survival_EnemyStomped(int32_t const spriteNum, int32_t const playerNum)
 }
 
 // Survival takes care of team mates: no stomping a shrunk one.
-int32_t Survival_BlockStomp(int32_t const playerNum, int32_t const otherPlayer)
+static int32_t Sv_CheckRespawn(int32_t playerNum, int32_t pressed);
+
+// The Assault Captain never cloaks (out of sight, and back behind a player's back).
+int32_t Survival_RefuseAi(int32_t const spriteNum, int32_t const ai)
 {
-    return g_survivalMode && playerNum != otherPlayer;
+    return s_aiTrooperHide > 0 && ai == s_aiTrooperHide && sprite[spriteNum].picnum == LIZTROOP;
 }
 
-static int32_t Sv_CheckRespawn(int32_t playerNum, int32_t pressed);
+// A lying Pig Cop that sees nobody gets up. Its script keeps it down for good under something low
+// ("ifgapzl 32"), a table for example.
+int32_t Survival_LyingPigGetsUp(int32_t const spriteNum)
+{
+    auto const pSprite = &sprite[spriteNum];
+    if (pSprite->picnum != PIGCOP || s_actionPigLying <= 0 || AC_ACTION_ID(actor[spriteNum].t_data) != s_actionPigLying)
+        return 0;
+    auto const pPlayer = g_player[A_FindPlayer(pSprite, nullptr)].ps;
+    return !cansee(pSprite->x, pSprite->y, pSprite->z - (24 << 8), pSprite->sectnum, pPlayer->pos.x, pPlayer->pos.y, pPlayer->pos.z, pPlayer->cursectnum);
+}
+
+// A dead full size boss becomes a corpse as its small self does ("ifspritepal 0" doesn't match):
+// an explosion can blow it apart.
+int32_t Survival_BigBossCorpse(int32_t const spriteNum)
+{
+    if (sprite[spriteNum].extra > 0)
+        return 0;
+    int32_t const picnum = sprite[spriteNum].picnum;
+    int32_t const boss = picnum == BOSS1 ? 0 : picnum == BOSS2 ? 1 : picnum == BOSS3 ? 2 : -1;
+    return boss >= 0 && s_actionBossDead[boss] > 0 && AC_ACTION_ID(actor[spriteNum].t_data) == s_actionBossDead[boss];
+}
 
 int32_t Survival_GodBlocked(int32_t const playerNum)
 {

@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "md4.h"
 #include "savegame.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 #include "vfs.h"
 
@@ -635,6 +636,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
         {
             // CODEDUP from non-isExt branch, with simplifying assumptions
 
+            Survival_EndForLoad();
             VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
             G_ApplyLocalSavePlayerCount(numplayers);
@@ -811,6 +813,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
         return 1;
     }
 
+    Survival_EndForLoad();
     VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
     // some setup first
@@ -1233,6 +1236,16 @@ int32_t G_LoadPlayerMaybeMulti(savebrief_t & sv)
 
 void G_SavePlayerMaybeMulti(savebrief_t & sv, bool isAutoSave)
 {
+    if (g_survivalMode)
+    {
+        if (!isAutoSave)
+        {
+            Bstrcpy(apStrings[QUOTE_RESERVED4], "Can't save in Survival");
+            P_DoQuote(QUOTE_RESERVED4, g_player[myconnectindex].ps);
+        }
+        return;
+    }
+
     CONFIG_WriteSetup(2);
     int32_t const savePlayerCount = G_GetCurrentLocalSavePlayerCount();
 

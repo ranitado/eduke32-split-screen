@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "player.h"
 #include "sounds.h"
 #include "splitscreen.h"
+#include "survival.h"
 #include "text.h"
 
 #include "baselayer.h"
@@ -1574,8 +1575,29 @@ void G_DrawSplitScreenConfigMenus(void)
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
 }
 
+// Survival: the button that ends the break between waves early (R3, or Enter on the keyboard).
+static void G_UpdateSurvivalSkipButtons(void)
+{
+    for (int viewIndex = 0, playerCount = G_GetSplitScreenPlayerCount(); viewIndex < playerCount; ++viewIndex)
+    {
+        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
+        gamepadstate_t state {};
+        int const gamepadIndex = G_GetGamepadIndexForPlayer(playerNum);
+        bool held = G_SplitScreenInputHasKeyboardMouse(G_GetSplitScreenPlayerInput(playerNum))
+                    && (KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter));
+
+        if ((unsigned)gamepadIndex < MAX_LOCAL_GAMEPADS && joyGetGamepadState(gamepadIndex, &state) == 0 && state.connected)
+            held = held || G_GamepadButtonHeld(state.buttons, GP_RIGHTSTICK);
+
+        Survival_SkipRestButton(playerNum, held);
+    }
+}
+
 void G_UpdateSplitScreenLocalInputs(void)
 {
+    if (g_survivalMode)
+        G_UpdateSurvivalSkipButtons();
+
     M_UpdateDeveloperModeToggle();
     G_UpdateSplitScreenKeyboardMenuInput();
 

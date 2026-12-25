@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "screens.h"
 #include "renderlayer.h"
 #include "cmdline.h"
+#include "survival.h"
 
 int32_t g_commandSetup = 0;
 int32_t g_noSetup = 0;
@@ -304,6 +305,9 @@ void G_CheckCommandLine(int32_t argc, char const * const * argv)
                 shortopt = 0;
 
                 if (Test_ParseCommandLineArg(c+1, argc, argv, &i))
+                    continue;
+
+                if (Survival_ParseCommandLineArg(c+1, argc, argv, &i))
                     continue;
 
                 if (!Bstrcasecmp(c+1, "?") || !Bstrcasecmp(c+1, "help") || !Bstrcasecmp(c+1, "-help"))

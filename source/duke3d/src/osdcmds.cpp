@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "osdfuncs.h"
 #include "savegame.h"
 #include "sbar.h"
+#include "survival.h"
 
 #ifdef EDUKE32_TOUCH_DEVICES
 #include "in_android.h"
@@ -1595,6 +1596,7 @@ static int osdcmd_locale(osdcmdptr_t parm)
 int32_t registerosdcommands(void)
 {
     FX_InitCvars();
+    Survival_RegisterOsdCommands();
 
     static osdcvardata_t cvars_game[] =
     {

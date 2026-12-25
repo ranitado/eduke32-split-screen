@@ -73,10 +73,12 @@ int32_t Survival_ScalePlayerDamage(int32_t playerNum, int32_t attackerSprite, in
 int32_t Survival_PlayerProtected(int32_t playerNum, int32_t attackerSprite);       // A_IncurDamage: drop the hit whole
 int32_t Survival_ScaleEnemyDamage(int32_t targetSprite, int32_t attackerSprite, int32_t damage);  // A_IncurDamage
 int32_t Survival_ShrinkHit(int32_t spriteNum);  // A_IncurDamage: 0 = a shrinker hit that only adds up (no shrinking yet)
-int32_t Survival_BlockStomp(int32_t playerNum, int32_t otherPlayer);              // no stomping a shrunk team mate
 void Survival_EnemyStomped(int32_t spriteNum, int32_t playerNum);                 // P_ProcessInput: a shrunk enemy stomped
 int32_t Survival_EnemyAimSpread(int32_t angRange);                                // A_PreFireHitscan
 int32_t Survival_CheckRespawn(int32_t playerNum, int32_t pressed);                // CON's ifhitspace, for a dead player
+int32_t Survival_RefuseAi(int32_t spriteNum, int32_t ai);                         // CON "ai": the Assault Captain never cloaks
+int32_t Survival_LyingPigGetsUp(int32_t spriteNum);                               // CON "ifgapzl": even under a table
+int32_t Survival_BigBossCorpse(int32_t spriteNum);                                // CON "ifspritepal 0": a dead big boss becomes a corpse
 int32_t Survival_GodBlocked(int32_t playerNum);                                   // G_MovePlayers: sv_killplayer under god
 int32_t Survival_KeepDoorOpen(int32_t sectNum);                                   // G_OperateSectors: swinging doors stay open
 int32_t Survival_HoldDoor(int32_t sectNum);                                       // SE10: a door an enemy stands in waits

@@ -43,6 +43,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sbar.h"
 #include "joystick.h"
 #include "splitscreen.h"
+#include "survival.h"
 
 // Desktop Windows only: the online updater, relaunching the exe and the WinMM MIDI
 // device. None of these exist in the UWP (Xbox) build.
@@ -4675,9 +4676,9 @@ static void Menu_Pre(MenuID_t cm)
     {
     case MENU_MAIN_INGAME:
         MEF_MainMenu.marginBottom = 2<<16;
-        MenuEntry_DisableOnCondition(&ME_MAIN_SAVEGAME, ud.recstat == 2);
+        MenuEntry_DisableOnCondition(&ME_MAIN_SAVEGAME, ud.recstat == 2 || g_survivalMode);
         MenuEntry_DisableOnCondition(&ME_MAIN_QUITTOTITLE, g_netServer || numplayers > 1);
-        MenuEntry_HideOnCondition(&ME_MAIN_LEVELS, !Menu_CanUseReplayLevels());
+        MenuEntry_HideOnCondition(&ME_MAIN_LEVELS, !Menu_CanUseReplayLevels() || g_survivalMode);
         fallthrough__;
     case MENU_MAIN:
         if (cm == MENU_MAIN)
@@ -6694,7 +6695,7 @@ static int32_t Menu_CanUseReplayLevels(void)
 
 static void Menu_UpdateCurrentReplayLevelProgress(void)
 {
-    if (!Menu_CanUseReplayLevels())
+    if (!Menu_CanUseReplayLevels() || g_survivalMode)
         return;
 
     int32_t secrets = 0, maxSecrets = 0;
@@ -7494,6 +7495,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
 
     if (entry == &ME_MAIN_QUITTOTITLE)
     {
+        Survival_EndForMenu("back to the title");
         g_noLogo = 0;
         g_noLogoAnim = 0;
         g_player[myconnectindex].ps->gm = MODE_DEMO;
@@ -8575,6 +8577,7 @@ static void Menu_Verify(int32_t input)
         {
             g_noLogo = 0;
             g_noLogoAnim = 0;
+            Survival_EndForMenu("back to the title");
             g_player[myconnectindex].ps->gm = MODE_DEMO;
             if (ud.recstat == 1)
                 G_CloseDemoWrite();

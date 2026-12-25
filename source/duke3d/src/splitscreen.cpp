@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //-------------------------------------------------------------------------
 
 #include "splitscreen.h"
+#include "survival.h"
 
 #include "build.h"
 #include "cmdline.h"
@@ -476,12 +477,13 @@ int32_t G_AddSplitScreenPlayer(int32_t const playerNum)
     g_splitScreenActivePlayers[g_splitScreenActivePlayerCount++] = playerNum;
     G_AssignSplitScreenPlayerInputIfNeeded(playerNum);
 
-    if (oldActivePlayerCount == 1)
+    if (oldActivePlayerCount == 1 && !g_survivalMode)  // (Survival: co-op already, and no menu setting changes)
         ud.m_coop = ud.coop = 1;
 
     G_UpdateSplitScreenMultiplayerState();
     G_SetupJoinedSplitScreenPlayer(playerNum);
     G_UpdateSplitScreenMultiplayerState();
+    Survival_PlayerJoined(playerNum);
     G_UpdateScreenArea();
     pub = NUMPAGES;
     pus = NUMPAGES;
@@ -510,6 +512,7 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
 
     --g_splitScreenActivePlayerCount;
 
+    Survival_PlayerLeaves(playerNum);
     G_SetPlayerSpriteVisible(playerNum, 0);
     G_UpdateSplitScreenMultiplayerState();
     G_UpdateScreenArea();

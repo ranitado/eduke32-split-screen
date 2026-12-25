@@ -34,6 +34,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "savegame.h"
 #include "scriplib.h"
 #include "splitscreen.h"
+#include "survival.h"
 #include "vfs.h"
 
 #if KRANDDEBUG
@@ -274,7 +275,9 @@ static int VM_CheckSquished(void)
     if (vm.pSprite->pal == 1 ? ((floorZ - ceilZ >= ZOFFSET5) | (pSector->lotag & 32768u)) : (floorZ - ceilZ >= ZOFFSET4))
         return 0;
 
-    if (vm.pPlayer->ftq != QUOTE_DEAD)
+    if (g_survivalMode && vm.pSprite->picnum != APLAYER)
+        Survival_EnemySquished(vm.spriteNum);  // (no quote for the player it was after)
+    else if (vm.pPlayer->ftq != QUOTE_DEAD)
         P_DoQuote(QUOTE_SQUISHED, vm.pPlayer);
 
     if (vm.spriteNum == vm.pPlayer->i && vm.pPlayer->dead_flag)
@@ -509,11 +512,18 @@ void VM_GetZRange(int const spriteNum, int32_t* const ceilhit, int32_t* const fl
     //pz->zsum = zsum;
 }
 
+// How wide a sprite looks for the floor and ceiling. Survival: every enemy as in Duke 64, so that a
+// boss doesn't float beside a ledge.
+int A_GetFloorTestDist(int const spriteNum)
+{
+    return (g_survivalMode && A_CheckEnemySprite(&sprite[spriteNum])) ? 127 : A_GetClipdist(spriteNum);
+}
+
 void A_GetZLimits(int const spriteNum)
 {
     auto const pSprite = &sprite[spriteNum];
     auto const pActor  = &actor[spriteNum];
-    int const  clipDist = A_GetClipdist(spriteNum);
+    int const  clipDist = A_GetFloorTestDist(spriteNum);
     int32_t    ceilhit = 0, florhit = 0;
     auto const oceilz   = pActor->ceilingz;
 
@@ -534,8 +544,12 @@ void A_GetZLimits(int const spriteNum)
                 || (hitspr->picnum == APLAYER && A_CheckEnemySprite(pSprite)))
             {
                 pActor->flags |= SFLAG_NOFLOORSHADOW;  // No shadows on actors
-                pSprite->xvel = -256;                  // SLIDE_ABOVE_ENEMY
-                A_SetSprite(spriteNum, CLIPMASK0);
+                // Survival: an enemy jumping up a ledge takes another one's head as a step.
+                if (!g_survivalMode || hitspr->picnum == APLAYER || !Survival_StepOnHead(spriteNum))
+                {
+                    pSprite->xvel = -256;                  // SLIDE_ABOVE_ENEMY
+                    A_SetSprite(spriteNum, CLIPMASK0);
+                }
             }
             else if (pSprite->statnum == STAT_PROJECTILE && hitspr->picnum == APLAYER && pSprite->owner == florhit)
             {
@@ -569,7 +583,7 @@ void A_Fall(int const spriteNum)
         spriteGravity = g_spriteGravity/6;
 
     int32_t ceilhit, florhit;
-    VM_GetZRange(spriteNum, &ceilhit, &florhit, A_GetClipdist(spriteNum));
+    VM_GetZRange(spriteNum, &ceilhit, &florhit, A_GetFloorTestDist(spriteNum));
 
 #ifdef YAX_ENABLE
     int fbunch = (sector[pSprite->sectnum].floorstat&512) ? -1 : yax_getbunch(pSprite->sectnum, YAX_FLOOR);
@@ -758,15 +772,18 @@ GAMEEXEC_STATIC void VM_Move(void)
         return;
     }
 
+    // Survival: while an enemy follows its way to a player, its script's turns to the player stay off.
+    int const steeringOwnsAngle = g_survivalMode && Survival_SteeringOwnsAngle(vm.spriteNum);
+
     if (!deadflag)
     {
-        if (movflags & face_player)
+        if ((movflags & face_player) && !steeringOwnsAngle)
             VM_FacePlayer(2);
 
         if (movflags & spin)
             vm.pSprite->ang += sintable[((AC_COUNT(vm.pData) << 3) & 2047)] >> 6;
 
-        if (movflags & face_player_slow)
+        if ((movflags & face_player_slow) && !steeringOwnsAngle)
             VM_FacePlayer(4);
 
         if ((movflags & jumptoplayer_bits) == jumptoplayer_bits)
@@ -775,7 +792,7 @@ GAMEEXEC_STATIC void VM_Move(void)
                 vm.pSprite->zvel -= (sintable[(512 + (AC_COUNT(vm.pData) << 4)) & 2047] >> 5);
         }
 
-        if (movflags & face_player_smart)
+        if ((movflags & face_player_smart) && !steeringOwnsAngle)
         {
             vec2_t const vect = { vm.pPlayer->pos.x + (vm.pPlayer->vel.x / 768), vm.pPlayer->pos.y + (vm.pPlayer->vel.y / 768) };
             VM_AddAngle(2, getangle(vect.x - vm.pSprite->x, vect.y - vm.pSprite->y));
@@ -803,7 +820,12 @@ GAMEEXEC_STATIC void VM_Move(void)
         A_Dodge(vm.pSprite);
 
     if (vm.pSprite->picnum != APLAYER)
-        VM_AlterAng(movflags);
+    {
+        VM_AlterAng(steeringOwnsAngle ? (movflags & ~seekplayer) : movflags);
+
+        if (g_survivalMode)
+            Survival_SteerActor(vm.spriteNum, vm.playerNum, movflags);
+    }
 
     if (vm.pSprite->xvel > -6 && vm.pSprite->xvel < 6)
         vm.pSprite->xvel = 0;
@@ -812,7 +834,7 @@ GAMEEXEC_STATIC void VM_Move(void)
 
     if (vm.pSprite->xvel || vm.pSprite->zvel)
     {
-        int spriteXvel = vm.pSprite->xvel;
+        int spriteXvel = g_survivalMode ? Survival_EnemySpeed(vm.spriteNum, vm.pSprite->xvel) : vm.pSprite->xvel;
         int angDiff    = vm.pSprite->ang;
 
 #ifndef EDUKE32_STANDALONE
@@ -925,7 +947,8 @@ GAMEEXEC_STATIC void VM_Move(void)
         }
 
         vm.pActor->movflag = A_MoveSprite(vm.spriteNum, { (spriteXvel * (sintable[(angDiff + 512) & 2047])) >> 14,
-                                                          (spriteXvel * (sintable[angDiff & 2047])) >> 14, vm.pSprite->zvel },
+                                                          (spriteXvel * (sintable[angDiff & 2047])) >> 14,
+                                                          g_survivalMode ? Survival_EnemyFlySpeed(vm.spriteNum, vm.pSprite->zvel) : vm.pSprite->zvel },
                                                         A_CheckSpriteFlags(vm.spriteNum, SFLAG_NOCLIP) ? 0 : CLIPMASK0);
     }
 
@@ -1299,7 +1322,8 @@ static void VM_Fall(int const spriteNum, spritetype * const pSprite)
 static int32_t VM_ResetPlayer(int const playerNum, int32_t vmFlags, int32_t const resetFlags)
 {
     //AddLog("resetplayer");
-    if (!g_netServer && ud.multimode < 2 && !(resetFlags & 2))
+    // (Survival: one player alone comes back too, the level goes on.)
+    if (!g_netServer && ud.multimode < 2 && !(resetFlags & 2) && !g_survivalMode)
     {
         if (g_quickload && g_quickload->isValid() && ud.recstat != 2 && !(resetFlags & 8))
         {
@@ -1335,7 +1359,7 @@ static int32_t VM_ResetPlayer(int const playerNum, int32_t vmFlags, int32_t cons
             CAMERACLOCK = (int32_t) totalclock;
         }
 
-        if (g_fakeMultiMode)
+        if (g_fakeMultiMode || g_survivalMode)
             P_ResetMultiPlayer(playerNum);
 #ifndef NETCODE_DISABLE
         if (g_netServer)
@@ -3513,11 +3537,18 @@ breakfor:
                 dispatch();
 
             vInstruction(CON_IFGAPZL):
-                branch(((vm.pActor->floorz - vm.pActor->ceilingz) >> 8) < *(++insptr));
+                tw = ((vm.pActor->floorz - vm.pActor->ceilingz) >> 8) < *(++insptr);
+                if (g_survivalMode && tw && Survival_LyingPigGetsUp(vm.spriteNum))
+                    tw = 0;
+                branch(tw);
                 dispatch();
 
             vInstruction(CON_IFHITSPACE):
-                branch(TEST_SYNC_KEY(g_player[vm.playerNum].input.bits, SK_OPEN));
+                tw = TEST_SYNC_KEY(g_player[vm.playerNum].input.bits, SK_OPEN);
+                // Survival: a dead player comes back for a life of the team's, or for free after the wave.
+                if (g_survivalMode && vm.spriteNum == vm.pPlayer->i && vm.pSprite->extra <= 0)
+                    tw = Survival_CheckRespawn(vm.playerNum, tw);
+                branch(tw);
                 dispatch();
 
             vInstruction(CON_IFHITWEAPON):
@@ -3652,6 +3683,11 @@ breakfor:
 
             vInstruction(CON_AI):
                 insptr++;
+                if (g_survivalMode && Survival_RefuseAi(vm.spriteNum, *insptr))
+                {
+                    insptr++;
+                    dispatch();
+                }
                 // Following changed to use pointersizes
                 AC_AI_ID(vm.pData)     = *insptr++;                         // Ai
                 AC_ACTION_ID(vm.pData) = *(apScript + AC_AI_ID(vm.pData));  // Action
@@ -3990,6 +4026,11 @@ breakfor:
             vInstruction(CON_ENDOFGAME):
             vInstruction(CON_ENDOFLEVEL):
                 insptr++;
+                if (g_survivalMode)  // a dead boss doesn't end a Survival game
+                {
+                    insptr++;
+                    dispatch();
+                }
                 vm.pPlayer->timebeforeexit  = *insptr++;
                 vm.pPlayer->customexitsound = -1;
                 ud.eog = 1;
@@ -4022,8 +4063,10 @@ breakfor:
                         }
                         else
                         {
+                            // Survival: enemy bites and stomps are scaled like their shots.
                             if (newHealth > 0)
-                                newHealth += *insptr;
+                                newHealth += (g_survivalMode && *insptr < 0) ? -Survival_ScalePlayerDamage(vm.playerNum, vm.spriteNum, -*insptr, -1)
+                                                                             : *insptr;
                             if (newHealth > vm.pPlayer->max_player_health && *insptr > 0)
                                 newHealth = vm.pPlayer->max_player_health;
                         }
@@ -7057,7 +7100,10 @@ breakfor:
 
             vInstruction(CON_IFSPRITEPAL):
                 insptr++;
-                branch(vm.pSprite->pal == *insptr);
+                tw = (vm.pSprite->pal == *insptr);
+                if (g_survivalMode && tw && Survival_BigBossCorpse(vm.spriteNum))
+                    tw = 0;
+                branch(tw);
                 dispatch();
 
             vInstruction(CON_IFANGDIFFL):
@@ -7169,6 +7215,10 @@ void A_Execute(int const spriteNum, int const playerNum, int const playerDist)
 
         if (G_LocalPerPlayerPickupsEnabled() && pSprite->owner == spriteNum && G_IsLocalPerPlayerPickup(pSprite->picnum))
             effectivePlayerNum = G_FindPlayerForLocalPickup(pSprite, &effectivePlayerDist);
+
+        // Survival: an enemy goes for the player its way leads to.
+        if (g_survivalMode)
+            Survival_RetargetPlayer(spriteNum, &effectivePlayerNum, &effectivePlayerDist);
     }
 
     // for some reason this is faster than using the C++ syntax; e.g vm = vmstate_t{ ... }
