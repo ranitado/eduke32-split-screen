@@ -3982,7 +3982,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
             Bstrncpyz(g_player[myconnectindex].user_name, szPlayerName, sizeof(g_player[myconnectindex].user_name));
         G_UpdatePlayerFromMenu();
         P_SetupMiscInputSettings();
-        CONFIG_WriteSetup(0);
+        CONFIG_WriteSetup(2);
         return;
     }
 
@@ -4008,7 +4008,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
         P_ApplyMiscInputSettings(playerNum);
     }
 
-    CONFIG_WriteSetup(0);
+    CONFIG_WriteSetup(2);
 }
 
 static void Menu_UpdatePlayerSetupEntries(void)
@@ -7305,7 +7305,7 @@ static void Menu_AssignStartingInputToPlayer(int32_t playerCount)
     if ((unsigned)gamepadIndex < MAXSPLITSCREENGAMEPADS && targetPlayer == myconnectindex)
         joySetPrimaryGamepadIndex(gamepadIndex);
 
-    CONFIG_WriteSetup(0);
+    CONFIG_WriteSetup(2);
 }
 
 static int32_t Menu_GetSavePlayerCountForInputAssignment(savebrief_t const &sv)
@@ -8012,7 +8012,7 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
         ud.config.SplitScreenSeparateKeyboardMouse = 0;
 
         Menu_PopulateAssignInputOptions();
-        CONFIG_WriteSetup(0);
+        CONFIG_WriteSetup(2);
         return;
     }
 
@@ -8040,7 +8040,7 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
              entry == &ME_JOYSTICK_AIM_ASSIST ||
              entry == &ME_JOYSTICK_VIEW_CENTERING)
     {
-        CONFIG_WriteSetup(0);
+        CONFIG_WriteSetup(2);
     }
     else if (entry == &ME_DISPLAYSETUP_UPSCALING)
     {
@@ -8167,7 +8167,7 @@ static int32_t Menu_EntryRangeFloatDidModify(MenuEntry_t *entry)
              entry == &ME_JOYSTICK_HORIZONTALAIMSENSITIVITY ||
              entry == &ME_JOYSTICK_VERTICALAIMSENSITIVITY)
     {
-        CONFIG_WriteSetup(0);
+        CONFIG_WriteSetup(2);
     }
 
     return 0;
@@ -11016,7 +11016,7 @@ static void Menu_RunInput_EntryLink_Activate(MenuEntry_t *entry)
             G_AddSplitScreenPlayer(assignInputConnectionPlayer);
 
         Menu_PopulateAssignInputOptions();
-        CONFIG_WriteSetup(0);
+        CONFIG_WriteSetup(2);
         Menu_RunInput_Menu_MovementVerify(&M_ASSIGNINPUT);
         return;
     }

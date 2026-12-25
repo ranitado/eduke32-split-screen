@@ -571,7 +571,7 @@ static void G_SaveSplitScreenPlayerConfig(int const playerNum)
 
     P_ApplyMiscInputSettings(playerNum);
     G_ApplySplitScreenPlayerSetup(playerNum);
-    CONFIG_WriteSetup(0);
+    CONFIG_WriteSetup(2);
 }
 
 enum split_config_player_entry_t
@@ -1498,7 +1498,7 @@ static void G_UpdateSplitScreenJoinInputs(void)
             if (assignedPlayer < 0)
             {
                 ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-                CONFIG_WriteSetup(0);
+                CONFIG_WriteSetup(2);
             }
 
             if (playerIsActive || G_AddSplitScreenPlayer(playerNum) >= 0)

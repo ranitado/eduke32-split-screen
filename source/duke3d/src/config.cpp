@@ -2020,9 +2020,24 @@ static void CONFIG_GetMD4EntryName(char m[], uint8_t const * const md4)
             B_BIG32(B_UNBUF32(&md4[8])), B_BIG32(B_UNBUF32(&md4[12])));
 }
 
+// Loads the config file first if it isn't: a new empty script, once saved, would replace everything in it.
+static int32_t CONFIG_EnsureSetupScriptForProgress(int32_t const createIfMissing)
+{
+    if (ud.config.scripthandle >= 0)
+        return 1;
+
+    if (buildvfs_exists(g_setupFileName))
+        ud.config.scripthandle = SCRIPT_Load(g_setupFileName);
+
+    if (ud.config.scripthandle < 0 && createIfMissing)
+        ud.config.scripthandle = SCRIPT_Init(g_setupFileName);
+
+    return ud.config.scripthandle >= 0;
+}
+
 int32_t CONFIG_GetMapBestTime(char const * const mapname, uint8_t const * const mapmd4)
 {
-    if (!ud.config.setupread || ud.config.scripthandle < 0)
+    if (!ud.config.setupread || !CONFIG_EnsureSetupScriptForProgress(0))
         return -1;
 
     char m[37];
@@ -2044,7 +2059,7 @@ int32_t CONFIG_GetMapBestTime(char const * const mapname, uint8_t const * const 
 
 int CONFIG_SetMapBestTime(uint8_t const * const mapmd4, int32_t tm)
 {
-    if (ud.config.scripthandle < 0 && (ud.config.scripthandle = SCRIPT_Init(g_setupFileName)) < 0)
+    if (!CONFIG_EnsureSetupScriptForProgress(1))
         return -1;
 
     char m[37];
@@ -2058,20 +2073,6 @@ int CONFIG_SetMapBestTime(uint8_t const * const mapmd4, int32_t tm)
 static void CONFIG_GetSplitScreenLevelProgressKey(char * const key, size_t const keySize, int32_t const addonNum, int32_t const volumeNum, int32_t const levelNum, char const * const suffix)
 {
     Bsnprintf(key, keySize, "A%d_E%dL%d_%s", addonNum, volumeNum + 1, levelNum + 1, suffix);
-}
-
-static int32_t CONFIG_EnsureSetupScriptForProgress(int32_t const createIfMissing)
-{
-    if (ud.config.scripthandle >= 0)
-        return 1;
-
-    if (buildvfs_exists(g_setupFileName))
-        ud.config.scripthandle = SCRIPT_Load(g_setupFileName);
-
-    if (ud.config.scripthandle < 0 && createIfMissing)
-        ud.config.scripthandle = SCRIPT_Init(g_setupFileName);
-
-    return ud.config.scripthandle >= 0;
 }
 
 int32_t CONFIG_GetSplitScreenLevelProgress(int32_t const addonNum, int32_t const volumeNum, int32_t const levelNum, int32_t * const played, int32_t * const secrets, int32_t * const maxSecrets, int32_t * const bestTime)
