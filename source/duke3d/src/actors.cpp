@@ -3702,7 +3702,8 @@ ACTOR_STATIC void G_MoveWeapons(void)
                                                 (spriteXvel * (sintable[pSprite->ang & 2047])) >> 14 >> (int)!projectileMoved, spriteZvel >> (int)!projectileMoved },
                                                 (A_CheckSpriteFlags(spriteNum, SFLAG_NOCLIP) ? 0 : CLIPMASK1));
 
-                if (pSprite->picnum == RPG && (unsigned) pSprite->yvel < MAXSPRITES)  // RPG_YVEL
+                if (pSprite->picnum == RPG && (unsigned) pSprite->yvel < MAXSPRITES  // RPG_YVEL
+                    && sprite[pSprite->yvel].sectnum != MAXSECTORS)  // (its target still there: a gibbed one crashed the game)
                     if (FindDistance2D(pSprite->x - sprite[pSprite->yvel].x, pSprite->y - sprite[pSprite->yvel].y) < 256)
                         moveSprite = 49152 | pSprite->yvel;
 
