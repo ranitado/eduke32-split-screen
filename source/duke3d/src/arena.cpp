@@ -56,6 +56,8 @@ static ArenaSprite const s_hollywoodSprites[] = {
 // Red Light District
 static ArenaSector const s_redLightSectors[] = {
     { 67, 30, AC_REMOVE, 0 },  // book store: the revolving door in its entrance
+    { 81, 27, AC_REMOVE, 0 },  // the gate across the street: enemies came down behind it and stayed there
+    { 82, 27, AC_REMOVE, 0 },  // its other half
     { 54, 20, AC_LOCK, 0 },    // book store: the combination lock's door, to the building across the street
     { 213, 20, AC_LOCK, 0 },   // club: the door to the sewers
     { 91, 32767, AC_CLOSE, 0 },    // the vent between the stage and the bar
@@ -72,6 +74,8 @@ static ArenaWall const s_redLightWalls[] = {
 static ArenaSprite const s_redLightSprites[] = {
     { 344, ACTIVATORLOCKED__, AS_DELETE, 0 },  // the combination lock
     { 49, ACTIVATORLOCKED__, AS_DELETE, 0 },   // the sewer door's lock
+    { 300, DIPSWITCH2__, AS_DELETE, 0 },       // the gate's switches
+    { 304, LOCKSWITCH1__, AS_DELETE, 0 },
 };
 
 // Movie Set
@@ -92,6 +96,10 @@ static ArenaSprite const s_movieSetSprites[] = {
 
 // Hotel Hell
 static ArenaSector const s_hotelSectors[] = {
+    { 98, 0, AC_CLOSE, 0 },   // the bathroom behind the wall that only opens from inside it
+    { 103, 1, AC_CLOSE, 0 },  // its bath
+    { 110, 0, AC_CLOSE, 0 },  // the hole in its wall
+    { 135, 23, AC_REMOVE, 0 },  // the key card's door: open, it left a gap that crowds jammed in
     { 149, 0, AC_CLOSE, 0 },  // the flooded room
     { 189, 0, AC_CLOSE, 0 },  // the vent between the bathrooms
     { 190, 0, AC_CLOSE, 0 },  // its other end

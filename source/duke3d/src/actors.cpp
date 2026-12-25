@@ -626,8 +626,8 @@ int A_GetClipdist(int spriteNum)
             else if (!FURY && pSprite->picnum == LIZMAN)
                 clipDist = g_survivalMode ? 192 : 292;  // Survival: as wide as a trooper (diagonal doorways)
 #endif
-            else if (!A_CheckSpriteFlags(spriteNum, SFLAG_BADGUY))
-                clipDist = 192;
+            else if (!A_CheckSpriteFlags(spriteNum, SFLAG_BADGUY) || g_survivalMode)
+                clipDist = 192;  // (Survival: the Protector Drones too, else 320: too wide for many doorways)
         }
     }
 
