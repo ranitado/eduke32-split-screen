@@ -6874,6 +6874,7 @@ static int G_EndOfLevel(void)
             return 1;
         }
 
+        Menu_SetupAfterGame(MENU_SURVIVALSETUP);
         G_BackToMenu();
         return 2;
     }
@@ -7800,6 +7801,8 @@ MAIN_LOOP_RESTART:
 
             if (g_networkMode != NET_DEDICATED_SERVER)
             {
+                Menu_OpenSetupAfterGame();
+
                 if (G_PlaybackDemo())
                 {
                     FX_StopAllSounds();

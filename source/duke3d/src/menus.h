@@ -72,6 +72,7 @@ enum MenuIndex_t {
     MENU_LEVELREPLAY    = 111,
     MENU_LEVELREPLAYVERIFY = 112,
     MENU_DUKEMATCHSETUP = 113,
+    MENU_SURVIVALSETUP  = 114,
     MENU_GAMESETUP      = 200,
     MENU_UPDATECHECK    = 201,
     MENU_OPTIONS        = 202,
@@ -509,7 +510,8 @@ int G_CheckPlayerColor(int color);
 void Menu_Init(void);
 void Menu_Open(uint8_t playerID);
 void Menu_Close(uint8_t playerID);
-void Menu_OpenSetupAfterGame(MenuID_t menuID);
+void Menu_SetupAfterGame(MenuID_t menuID);
+void Menu_OpenSetupAfterGame(void);
 void Menu_GetPauseModeLabel(char *line1, char *line2, int32_t size);
 void Menu_ShowMissingAddon(int32_t addonNum);
 void Menu_ResumeNewGameAfterAddonRelaunch(int32_t gameMode, int32_t playerCount, int32_t volumeNum, int32_t levelNum, int32_t skillNum);

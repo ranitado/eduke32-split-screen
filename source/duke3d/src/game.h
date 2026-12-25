@@ -257,6 +257,21 @@ typedef struct {
         int32_t SplitScreenSeparateKeyboardMouse;
         int32_t SplitScreenHudStyle;
         int32_t SplitScreenTwoPlayerLayout;  // 0: horizontal split, 1: vertical
+
+        // What the Duke Match and Survival screens were left with. A map is episode * MAXLEVELS + level.
+        int32_t DukeMatchMap;
+        int32_t DukeMatchPlayers;
+        int32_t DukeMatchBots;
+        int32_t DukeMatchBotSkill;
+        int32_t DukeMatchType;       // DukeMatchType_t
+        int32_t DukeMatchTimeLimit;  // minutes
+        int32_t DukeMatchFragLimit;
+        int32_t DukeMatchLives;
+        int32_t SurvivalMap;
+        int32_t SurvivalPlayers;
+        int32_t SurvivalDifficulty;
+        int32_t SurvivalFriendlyFire;
+
         int32_t SplitScreenPlayerInput[MAXSPLITSCREENCONTROLLERS];
         int32_t SplitScreenPlayerAutoAim[MAXSPLITSCREENCONTROLLERS];
         int32_t SplitScreenPlayerAlwaysRun[MAXSPLITSCREENCONTROLLERS];
