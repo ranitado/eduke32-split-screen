@@ -5581,7 +5581,9 @@ FAKE_F3:
     if (BUTTON(gamefunc_AutoRun))
     {
         CONTROL_ClearButton(gamefunc_AutoRun);
-        ud.auto_run = 1;
+        ud.auto_run = !G_GetLocalPlayerAlwaysRunSetting(myconnectindex);
+        ud.config.SplitScreenPlayerAlwaysRun[G_GetSplitScreenPlayerConfigIndex(myconnectindex)] = ud.auto_run;
+        P_DoQuote(QUOTE_RUN_MODE_OFF + ud.auto_run, &myplayer);
     }
 
     if (BUTTON(gamefunc_Map))
