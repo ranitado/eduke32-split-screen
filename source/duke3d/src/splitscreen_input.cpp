@@ -1037,7 +1037,9 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     if (entryCount <= 0)
         return;
 
-    int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(viewport.height, 200));
+    // A tall view has the text of a quarter view: its width sets the size.
+    int const scaleHeight = G_IsTallViewport(viewport) ? viewport.width * 9 / 16 : viewport.height;
+    int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(scaleHeight, 200));
     int32_t const textScale = clamp<int32_t>(scale(viewportScale, 3, 2), 98304, 196608);
     int32_t const textZoom = mulscale16(MF_Redfont.zoom, textScale);
     int const lineHeight = max<int>(18, mulscale16(18 << 16, textScale) >> 16);
@@ -1054,6 +1056,8 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     int const y1 = viewport.y;
     int const x2 = viewport.x + viewport.width - 1;
     int const y2 = viewport.y + viewport.height - 1;
+    // The longest line must fit: "Auto aim: Hitscan only".
+    int const lineX = clamp<int>(x2 - (mulscale16(212 << 16, textScale) >> 16), x1 + 2, boxX + 128);
 
     G_DrawSplitScreenConfigMenuDim(viewport);
 
@@ -1076,7 +1080,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
         int const pal = selected ? MF_Redfont.pal_selected : MF_Redfont.pal_deselected;
         int const shade = selected ? -24 : MF_Redfont.shade_deselected;
         bool const centerEntry = menu.page == SPLIT_CONFIG_MENU_MAIN;
-        G_DrawSplitScreenConfigMenuText(centerEntry ? boxX + boxWidth / 2 : boxX + 128,
+        G_DrawSplitScreenConfigMenuText(centerEntry ? boxX + boxWidth / 2 : lineX,
                                         boxY + titleHeight + 6 + i * lineHeight, textZoom,
                                         line, pal, shade, centerEntry ? TEXT_XCENTER : 0, x1, y1, x2, y2);
     }
