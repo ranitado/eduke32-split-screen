@@ -72,52 +72,34 @@ static char const *P_GetPlayerDisplayName(int32_t const playerNum, char * const 
     return buffer;
 }
 
-static int32_t G_GetSplitScreenGamepadIndexForPlayer(int32_t const playerNum)
-{
-    return G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(playerNum));
-}
-
-static int32_t G_GetSplitScreenControllerProfileForPlayer(int32_t const playerNum)
-{
-    if (!G_HaveSplitScreen())
-        return 0;
-
-    int const playerCount = min<int32_t>(G_GetSplitScreenPlayerCount(), MAXSPLITSCREENCONTROLLERS);
-    for (int viewIndex = 0; viewIndex < playerCount; ++viewIndex)
-        if (G_GetSplitScreenPlayer(viewIndex) == playerNum)
-            return clamp<int32_t>(viewIndex, 0, MAXSPLITSCREENCONTROLLERS - 1);
-
-    return clamp<int32_t>(playerNum, 0, MAXSPLITSCREENCONTROLLERS - 1);
-}
-
 static int32_t G_GetJoystickAimWeightForPlayer(int32_t const playerNum)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     return profile == 0 ? ud.config.JoystickAimWeight : ud.config.SplitScreenJoystickAimWeight[profile - 1];
 }
 
 static int32_t G_GetJoystickViewCenteringForPlayer(int32_t const playerNum)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     int32_t const viewCentering = profile == 0 ? ud.config.JoystickViewCentering : ud.config.SplitScreenJoystickViewCentering[profile - 1];
     return CONFIG_NormalizeControllerViewCentering(viewCentering);
 }
 
 static int32_t G_GetJoystickAimAssistForPlayer(int32_t const playerNum)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     return profile == 0 ? ud.config.JoystickAimAssist : ud.config.SplitScreenJoystickAimAssist[profile - 1];
 }
 
 static int32_t G_GetJoystickRumbleForPlayer(int32_t const playerNum)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     return profile == 0 ? ud.config.controllerRumble : ud.config.SplitScreenJoystickRumble[profile - 1];
 }
 
 static int32_t G_FindJoystickAnalogAxisForPlayer(int32_t const playerNum, int32_t const analogFunction, int32_t const fallbackAxis)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     int32_t const * const analogAxes = profile == 0 ? ud.config.JoystickAnalogueAxes : ud.config.SplitScreenJoystickAnalogueAxes[profile - 1];
 
     for (int axis = 0; axis < MAXJOYAXES; ++axis)
@@ -129,7 +111,7 @@ static int32_t G_FindJoystickAnalogAxisForPlayer(int32_t const playerNum, int32_
 
 static float G_GetJoystickAnalogSensitivityForPlayer(int32_t const playerNum, int32_t const analogFunction, int32_t const fallbackAxis)
 {
-    int const profile = G_GetSplitScreenControllerProfileForPlayer(playerNum);
+    int const profile = G_GetControllerProfileForPlayer(playerNum);
     float const * const sensitivity = profile == 0 ? ud.config.JoystickAnalogueSensitivity : ud.config.SplitScreenJoystickAnalogueSensitivity[profile - 1];
     int32_t const axis = G_FindJoystickAnalogAxisForPlayer(playerNum, analogFunction, fallbackAxis);
 
@@ -146,26 +128,14 @@ static int32_t G_ApplyPrecisionAimScale(int32_t const value, float const configu
     return Blrintf(value * (precisionSensitivity / configuredSensitivity));
 }
 
-static void P_AddForceFeedbackForPlayer(int32_t const playerNum, int const lo, int const hi, int const time)
+void P_AddForceFeedbackForPlayer(int32_t const playerNum, int const lo, int const hi, int const time)
 {
-#ifdef SPLITSCREEN_MOD_HACKS
-    if (G_HaveSplitScreen() && playerNum >= 0)
-    {
-        if (!G_GetJoystickRumbleForPlayer(playerNum))
-            return;
-
-        int const gamepadIndex = G_GetSplitScreenGamepadIndexForPlayer(playerNum);
-        if (gamepadIndex < 0)
-            return;
-
-        joyAddGamepadRumble(gamepadIndex, min<int>(UINT16_MAX, lo), min<int>(UINT16_MAX, hi), max<int>(0, time));
+    if (!G_IsSplitScreenPlayerActive(playerNum) || !G_GetJoystickRumbleForPlayer(playerNum))
         return;
-    }
-#else
-    UNREFERENCED_PARAMETER(playerNum);
-#endif
 
-    I_AddForceFeedback(lo, hi, time);
+    int const gamepadIndex = G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(playerNum));
+    if (gamepadIndex >= 0)
+        joyAddGamepadRumble(gamepadIndex, min<int>(UINT16_MAX, lo), min<int>(UINT16_MAX, hi), max<int>(0, time));
 }
 
 static int32_t G_GetSplitScreenWeaponYOffsetPixels(int32_t const playerNum)

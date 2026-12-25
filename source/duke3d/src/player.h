@@ -391,6 +391,8 @@ void    P_AddKills(DukePlayer_t * pPlayer, uint16_t kills);
 int32_t A_GetHitscanRange(int spriteNum);
 void    P_GetInput(int playerNum);
 void P_UpdateAngles(int const playerNum, input_t &input);
+// Rumble for the pad that this player uses now, if any.
+void P_AddForceFeedbackForPlayer(int32_t playerNum, int lo, int hi, int time);
 void P_AddAmmo(DukePlayer_t * pPlayer, int weaponNum, int addAmount);
 void    P_AddWeapon(DukePlayer_t *pPlayer, int weaponNum, int switchWeapon);
 void    P_CheckWeapon(DukePlayer_t *pPlayer);

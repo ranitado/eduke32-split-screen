@@ -710,6 +710,12 @@ static FORCE_INLINE int32_t G_GetSplitScreenPlayerInput(int32_t const playerNum)
     return g_splitScreenActiveInput[G_GetSplitScreenPlayerConfigIndex(playerNum)];
 }
 
+// Whose controller settings: 0 are ud.config.Joystick*, 1 to 3 ud.config.SplitScreenJoystick*[profile - 1].
+static FORCE_INLINE int32_t G_GetControllerProfileForPlayer(int32_t const playerNum)
+{
+    return clamp<int32_t>(playerNum, 0, MAXSPLITSCREENCONTROLLERS - 1);
+}
+
 static FORCE_INLINE int32_t G_GetSplitScreenInputGamepadIndex(int32_t const input)
 {
     if (input >= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1 && input <= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD4)

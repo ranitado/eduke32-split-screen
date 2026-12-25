@@ -329,8 +329,13 @@ void A_RadiusDamage(int const spriteNum, int const blastRadius, int const dmg1, 
         wallDamage = false;
 #endif
 
-    int const forceFromRadiusDamage = max<int>((blastRadius * dmg4) - min<int>(UINT16_MAX, dist(pSprite, &g_player[myconnectindex].ps->pos) << 3), 0);
-    I_AddForceFeedback(forceFromRadiusDamage, forceFromRadiusDamage, dmg3);
+    for (int viewIndex = 0; viewIndex < G_GetSplitScreenPlayerCount(); ++viewIndex)
+    {
+        int const playerNum = G_GetSplitScreenPlayer(viewIndex);
+        int const forceFromRadiusDamage = max<int>((blastRadius * dmg4) - min<int>(UINT16_MAX, dist(pSprite, &g_player[playerNum].ps->pos) << 3), 0);
+        if (forceFromRadiusDamage > 0)
+            P_AddForceFeedbackForPlayer(playerNum, forceFromRadiusDamage, forceFromRadiusDamage, dmg3);
+    }
 
     auto wallTouched = (uint8_t *)Balloca(bitmap_size(numwalls));
     Bmemset(wallTouched, 0, bitmap_size(numwalls));

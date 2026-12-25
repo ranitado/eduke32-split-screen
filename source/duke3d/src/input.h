@@ -107,19 +107,4 @@ extern int32_t I_EnterText(char *t, int32_t maxlength, int32_t flags);
 #define FF_PLAYER_DMG_SCALE  10
 #define FF_PLAYER_TIME_SCALE 4
 
-static FORCE_INLINE void I_AddForceFeedback(int const lo, int const hi, int const time)
-{
-    if (!joystick.hasRumble || !ud.config.controllerRumble)
-        return;
-
-#ifdef SPLITSCREEN_MOD_HACKS
-    if (G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(myconnectindex)) != 0)
-        return;
-#endif
-
-    joystick.rumbleHigh = min<int>(UINT16_MAX, joystick.rumbleHigh + hi);
-    joystick.rumbleLow  = min<int>(UINT16_MAX, joystick.rumbleLow + lo);
-    joystick.rumbleTime = max<int>(time, joystick.rumbleTime);
-}
-
 #endif

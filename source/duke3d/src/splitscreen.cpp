@@ -684,3 +684,19 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
 
     return 0;
 }
+
+// The Map button of a player.
+void G_ToggleAutomap(int32_t const /*playerNum*/)
+{
+    if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
+    {
+        ud.overhead_on = ud.last_overhead;
+        ud.last_overhead = 0;
+    }
+    else
+    {
+        ud.overhead_on++;
+        if (ud.overhead_on == 3) ud.overhead_on = 0;
+        ud.last_overhead = ud.overhead_on;
+    }
+}

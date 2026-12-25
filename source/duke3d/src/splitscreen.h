@@ -46,6 +46,7 @@ extern int32_t G_IsSplitScreenPlayerActive(int32_t playerNum);
 extern int32_t G_AddSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_DisconnectSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_GetSplitScreenViewport(int32_t viewIndex, splitscreen_viewport_t *viewport);
+extern void G_ToggleAutomap(int32_t playerNum);
 extern void G_SetConfiguredSplitScreenPlayerCount(int32_t playerCount);
 extern void G_SetActiveSplitScreenPlayerCount(int32_t playerCount);
 // The players in the game, bit 0: player 1. Used by saves: after somebody left there may be gaps.
