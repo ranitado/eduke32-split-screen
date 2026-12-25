@@ -5550,7 +5550,8 @@ void P_ProcessInput(int playerNum)
         pPlayer->ftq = 0;
     }
 
-    if (g_levelTextTime > 0)
+    // (once a tic, not once for each local player)
+    if (g_levelTextTime > 0 && (playerNum == myconnectindex || !G_HaveSplitScreen()))
         g_levelTextTime--;
 
     if (pSprite->extra <= 0 && !ud.god)

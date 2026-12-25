@@ -634,7 +634,22 @@ void G_PrintGameQuotesInViewport(int32_t snum, int32_t x1, int32_t y1, int32_t x
         if (reservedQuote)
             y = (y1 << 16) + mulscale16(70 << 16, yScale);
 
-        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, apStrings[ps->ftq], primaryZoom, textsh(k), 0, texto(k), texta(k),
+        char const *quote = apStrings[ps->ftq];
+        char deadQuote[MAXQUOTELEN];
+
+        // Here only the dead player comes back, the level goes on.
+        if (ps->ftq == QUOTE_DEAD && G_GetSplitScreenPlayerCount() > 1)
+        {
+            Bstrncpyz(deadQuote, quote, sizeof(deadQuote));
+
+            if (char *const restart = Bstrstr(deadQuote, "RESTART LEVEL"))
+            {
+                Bstrcpy(restart, "RESPAWN");
+                quote = deadQuote;
+            }
+        }
+
+        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, quote, primaryZoom, textsh(k), 0, texto(k), texta(k),
                                               MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y,
                                               MF_Bluefont.between.x, MF_Bluefont.between.y,
                                               MF_Bluefont.textflags | TEXT_XCENTER, x1, y1, x2, y2).y
@@ -643,6 +658,9 @@ void G_PrintGameQuotesInViewport(int32_t snum, int32_t x1, int32_t y1, int32_t x
     while (0);
 
     int32_t y = ybase;
+
+    if (k > 1 && !reservedQuote)
+        y += k <= 8 ? (quoteHeight * (k-1))>>3 : quoteHeight;
 
     for (int i = 0; i < MAXUSERQUOTES; i++)
     {

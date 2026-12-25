@@ -1781,7 +1781,20 @@ void G_DisplayRest(int32_t smoothratio)
                     ? currentboardfilename
                     : g_mapInfo[(ud.volume_number*MAXLEVELS) + ud.level_number].name;
 
-            menutext_(160<<16, (90+16+8)<<16, -g_levelTextTime+22/*quotepulseshade*/, fn, o, TEXT_XCENTER);
+            for (int viewIndex = 0; viewIndex < G_GetSplitScreenPlayerCount(); ++viewIndex)
+            {
+                splitscreen_viewport_t viewport {};
+                if (G_GetSplitScreenViewport(viewIndex, &viewport) != 0)
+                    continue;
+
+                int32_t const scale = G_GetSplitScreenMiniHudScale(viewport);
+                G_ScreenText(MF_Redfont.tilenum, (viewport.x << 16) + (viewport.width << 15),
+                             (viewport.y << 16) + (viewport.height << 15) + mulscale16((90+16+8-100-12) << 16, scale),
+                             mulscale16(MF_Redfont.zoom, scale), 0, 0, fn, -g_levelTextTime+22, MF_Redfont.pal,
+                             (o & ~(RS_AUTO | RS_NOCLIP)) | ROTATESPRITE_FULL16, 0, MF_Redfont.emptychar.x, MF_Redfont.emptychar.y,
+                             MF_Redfont.between.x, MF_Redfont.between.y, MF_Redfont.textflags | TEXT_LITERALESCAPE | TEXT_XCENTER,
+                             viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
+            }
         }
     }
 
