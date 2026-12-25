@@ -866,7 +866,7 @@ int debugprintf(const char *f, ...)
 static SDL_Joystick *joydev = NULL;
 #if SDL_MAJOR_VERSION >= 2
 static SDL_GameController *controller = NULL;
-static constexpr int MAX_LOCAL_GAMEPADS = 4;
+static constexpr int MAX_LOCAL_GAMEPADS = 5;  // KEEPINSYNC MAXSPLITSCREENGAMEPADS in duke3d/src/game.h
 static SDL_GameController *gameControllers[MAX_LOCAL_GAMEPADS];
 static SDL_JoystickID gameControllerInstanceIds[MAX_LOCAL_GAMEPADS];
 static uint16_t gameControllerRumbleLow[MAX_LOCAL_GAMEPADS];
@@ -995,10 +995,128 @@ static int32_t joyControllerIdentityMatches(gameControllerIdentity_t const &a, g
 static int32_t joyFindDuplicateController(gameControllerIdentity_t const &identity)
 {
     for (int gamepadIndex = 0; gamepadIndex < numGameControllers; ++gamepadIndex)
-        if (joyControllerIdentityMatches(identity, gameControllerIdentities[gamepadIndex]))
+        if (gameControllers[gamepadIndex] != nullptr && joyControllerIdentityMatches(identity, gameControllerIdentities[gamepadIndex]))
             return gamepadIndex;
 
     return -1;
+}
+
+// The empty slot a pad like this one left, -1: none. A pad that comes back gets its number (and so its player) back.
+static int32_t joyFindRememberedSlot(char const *const guid, char const *const serial)
+{
+    for (int i = 0; i < MAX_LOCAL_GAMEPADS; ++i)
+    {
+        auto const &identity = gameControllerIdentities[i];
+        if (gameControllers[i] == nullptr && identity.guid[0] != '\0' && Bstrcasecmp(identity.guid, guid) == 0
+            && (identity.serial[0] == '\0' || serial == nullptr || serial[0] == '\0' || Bstrcasecmp(identity.serial, serial) == 0))
+            return i;
+    }
+    return -1;
+}
+
+// The slot keeps the pad's identity (see above).
+static void joyCloseGamepad(int const slot)
+{
+    if (gameControllers[slot] != nullptr)
+        SDL_GameControllerClose(gameControllers[slot]);
+    gameControllers[slot] = nullptr;
+    gameControllerInstanceIds[slot] = -1;
+    gameControllerRumbleLow[slot] = gameControllerRumbleHigh[slot] = gameControllerRumbleTime[slot] = 0;
+    gameControllerRumbleZeroTime[slot] = 0;
+}
+
+// The pad the engine itself listens to, -1: none.
+static void joyUseGamepad(int32_t const slot)
+{
+    joystick.bits  = 0;
+    joystick.flags = 0;
+    joystick.numAxes = joystick.numBalls = joystick.numButtons = joystick.numHats = 0;
+    DO_FREE_AND_NULL(joystick.pAxis);
+    DO_FREE_AND_NULL(joystick.pHat);
+
+    primaryGameControllerIndex = max(slot, 0);
+    controller = slot >= 0 ? gameControllers[slot] : nullptr;
+    if (controller == nullptr)
+        return;
+
+    char name[128];
+    joyFormatControllerName(name, sizeof(name), controller);
+    VLOG_F(LOG_INPUT, "Using controller: %s.", name);
+
+    joystick.numAxes    = SDL_CONTROLLER_AXIS_MAX;
+    joystick.numButtons = SDL_CONTROLLER_BUTTON_MAX;
+
+    joystick.validButtons = UINT32_MAX;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 14))
+    {
+        joystick.numAxes = 0;
+        for (int j = 0; j < SDL_CONTROLLER_AXIS_MAX; ++j)
+            if (SDL_GameControllerHasAxis(controller, (SDL_GameControllerAxis)j))
+                joystick.numAxes = j + 1;
+
+        joystick.validButtons = 0;
+        joystick.numButtons = 0;
+        for (int j = 0; j < SDL_CONTROLLER_BUTTON_MAX; ++j)
+            if (SDL_GameControllerHasButton(controller, (SDL_GameControllerButton)j))
+            {
+                joystick.numButtons = j + 1;
+                joystick.validButtons |= (1 << j);
+            }
+    }
+#endif
+    joystick.isGameController = 1;
+    joystick.pAxis = (int32_t *)Xcalloc(SDL_CONTROLLER_AXIS_MAX, sizeof(int32_t));
+
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 18))
+    {
+        if (SDL_GameControllerHasRumble(controller))
+            joystick.hasRumble = 1;
+        else DVLOG_F(LOG_INPUT, "Couldn't init controller rumble: %s.", SDL_GetError());
+    }
+    else
+#endif
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+    if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 9))
+    {
+        if (!SDL_GameControllerRumble(controller, 1, 1, 1))
+            joystick.hasRumble = 1;
+        else DVLOG_F(LOG_INPUT, "Couldn't init controller rumble: %s.", SDL_GetError());
+    }
+#endif
+}
+
+// A joystick SDL knows no layout for gets the usual one of USB pads: only game controllers can play.
+static void joyAddGenericMapping(int32_t const index)
+{
+    SDL_Joystick *const stick = SDL_JoystickOpen(index);
+    if (stick == nullptr)
+        return;
+
+    int const numAxes    = SDL_JoystickNumAxes(stick);
+    int const numButtons = SDL_JoystickNumButtons(stick);
+    int const numHats    = SDL_JoystickNumHats(stick);
+    char guid[64];
+    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(stick), guid, sizeof(guid));
+    SDL_JoystickClose(stick);
+
+    if (numAxes < 2 || numButtons < 4)
+        return;
+
+    char const *const buttons = numButtons >= 12 ? "x:b0,a:b1,b:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
+                                                   "back:b8,start:b9,leftstick:b10,rightstick:b11,"
+                              : numButtons >= 8  ? "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,"
+                              : numButtons >= 6  ? "a:b0,b:b1,x:b2,y:b3,back:b4,start:b5,"
+                                                 : "a:b0,b:b1,x:b2,start:b3,";
+    char mapping[512];
+    Bsnprintf(mapping, sizeof(mapping), "%s,Generic Gamepad,%sleftx:a0,lefty:a1,%s%s", guid, buttons,
+              numAxes >= 4 ? "rightx:a2,righty:a3," : "", numHats > 0 ? "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8," : "");
+
+    if (SDL_GameControllerAddMapping(mapping) == -1)
+        LOG_F(ERROR, "Couldn't add a controller mapping: %s.", SDL_GetError());
+    else
+        VLOG_F(LOG_INPUT, "Unknown joystick with %d axes, %d buttons and %d hats: using a generic controller layout.", numAxes, numButtons, numHats);
 }
 
 static void LoadSDLControllerDB()
@@ -1075,30 +1193,94 @@ error:
 
 static int numjoysticks;
 
+#if SDL_MAJOR_VERSION >= 2
+// Opens the pads that aren't open yet. A pad keeps its slot for as long as it is there.
+static void joyOpenGamepads(void)
+{
+    // First the ones that come back, so that a new pad can't take their slot.
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < numjoysticks; i++)
+        {
+            if (!SDL_IsGameController(i))
+                continue;
+
+            char guid[64];
+            SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i), guid, sizeof(guid));
+            if (pass == 0 && joyFindRememberedSlot(guid, nullptr) < 0)
+                continue;
+
+            SDL_JoystickID const deviceId = SDL_JoystickGetDeviceInstanceID(i);
+            bool isOpen = false;
+            for (int slot = 0; slot < MAX_LOCAL_GAMEPADS; ++slot)
+                isOpen |= gameControllers[slot] != nullptr && gameControllerInstanceIds[slot] == deviceId;
+            if (isOpen)
+                continue;
+
+            auto *openedController = SDL_GameControllerOpen(i);
+            if (!openedController)
+            {
+                VLOG_F(LOG_INPUT, "  %d. failed to open controller: %s", i + 1, SDL_GetError());
+                continue;
+            }
+
+            char name[128];
+            joyFormatControllerName(name, sizeof(name), openedController);
+            SDL_JoystickID const instanceId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(openedController));
+            gameControllerIdentity_t identity {};
+            joyGetControllerIdentity(openedController, &identity);
+
+            int32_t const duplicateIdentity = joyFindDuplicateController(identity);
+            if (duplicateIdentity >= 0)
+            {
+                VLOG_F(LOG_INPUT, "  %d. ignored duplicate controller identity of pad %d, instance %d: %s guid=%s vid=%04x pid=%04x player=%d",
+                       i + 1, duplicateIdentity + 1, instanceId, name, identity.guid, identity.vendor, identity.product, identity.playerIndex);
+                SDL_GameControllerClose(openedController);
+                continue;
+            }
+
+            int slot = joyFindRememberedSlot(identity.guid, identity.serial);
+            if (slot < 0 && pass == 1)
+                for (slot = 0; slot < MAX_LOCAL_GAMEPADS && gameControllers[slot] != nullptr;)
+                    ++slot;
+
+            if ((unsigned)slot >= (unsigned)MAX_LOCAL_GAMEPADS)
+            {
+                if (pass == 1)
+                    VLOG_F(LOG_INPUT, "  %d. ignored extra controller beyond local limit: %s", i + 1, name);
+                SDL_GameControllerClose(openedController);
+                continue;
+            }
+
+            gameControllers[slot] = openedController;
+            gameControllerInstanceIds[slot] = instanceId;
+            gameControllerIdentities[slot] = identity;
+            numGameControllers = max(numGameControllers, slot + 1);
+            VLOG_F(LOG_INPUT, "  %d. opened as pad %d, instance %d: %s guid=%s vid=%04x pid=%04x player=%d",
+                   i + 1, slot + 1, instanceId, name, identity.guid, identity.vendor, identity.product, identity.playerIndex);
+        }
+}
+#endif
+
 void joyScanDevices()
 {
     inputdevices &= ~DEV_JOYSTICK;
 
 #if SDL_MAJOR_VERSION >= 2
-    controller = nullptr;
-    primaryGameControllerIndex = 0;
+    numGameControllers = 0;
 
     for (int i = 0; i < MAX_LOCAL_GAMEPADS; ++i)
     {
-        auto &gameController = gameControllers[i];
-        if (gameController)
+        if (gameControllers[i] == nullptr)
+            continue;
+
+        if (SDL_GameControllerGetAttached(gameControllers[i]))
+            numGameControllers = i + 1;
+        else
         {
-            SDL_GameControllerClose(gameController);
-            gameController = nullptr;
+            VLOG_F(LOG_INPUT, "Pad %d is gone: %s.", i + 1, gameControllerIdentities[i].name);
+            joyCloseGamepad(i);
         }
-
-        gameControllerInstanceIds[i] = -1;
-        Bmemset(&gameControllerIdentities[i], 0, sizeof(gameControllerIdentities[i]));
-        gameControllerRumbleLow[i] = gameControllerRumbleHigh[i] = gameControllerRumbleTime[i] = 0;
-        gameControllerRumbleZeroTime[i] = 0;
     }
-
-    numGameControllers = 0;
 #endif
     if (joydev)
     {
@@ -1106,6 +1288,7 @@ void joyScanDevices()
         joydev = nullptr;
     }
 
+    int const lastNumJoysticks = numjoysticks;
     numjoysticks = SDL_NumJoysticks();
 
 #if SDL_MAJOR_VERSION >= 2
@@ -1117,142 +1300,52 @@ void joyScanDevices()
         VLOG_F(LOG_INPUT, "No game controllers found.");
     else
     {
-        VLOG_F(LOG_INPUT, "Game controllers:");
-
-        char name[128];
-
-        for (int i = 0; i < numjoysticks; i++)
+        if (numjoysticks != lastNumJoysticks)
         {
-            Bstrncpyz(name, joySafeControllerNameForIndex(i), sizeof(name));
+            VLOG_F(LOG_INPUT, "Game controllers:");
 
-            VLOG_F(LOG_INPUT, "  %d. %s", i + 1, name);
+            char name[128];
+
+            for (int i = 0; i < numjoysticks; i++)
+            {
+                Bstrncpyz(name, joySafeControllerNameForIndex(i), sizeof(name));
+
+                VLOG_F(LOG_INPUT, "  %d. %s", i + 1, name);
+            }
         }
 #if SDL_MAJOR_VERSION >= 2
-        for (int i = 0; i < numjoysticks; i++)
+        joyOpenGamepads();
+
+        if (numGameControllers == 0)
         {
-            if (!SDL_IsGameController(i))
-                continue;
+            for (int i = 0; i < numjoysticks; i++)
+                if (!SDL_IsGameController(i))
+                    joyAddGenericMapping(i);
 
-            auto *openedController = SDL_GameControllerOpen(i);
-            if (!openedController)
-            {
-                VLOG_F(LOG_INPUT, "  %d. failed to open controller: %s", i + 1, SDL_GetError());
-                continue;
-            }
-
-            if (numGameControllers >= MAX_LOCAL_GAMEPADS)
-            {
-                joyFormatControllerName(name, sizeof(name), openedController);
-                VLOG_F(LOG_INPUT, "  %d. ignored extra controller beyond local limit: %s", i + 1, name);
-                SDL_GameControllerClose(openedController);
-                continue;
-            }
-
-            SDL_JoystickID const instanceId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(openedController));
-            gameControllerIdentity_t identity {};
-            joyGetControllerIdentity(openedController, &identity);
-            bool duplicateInstance = false;
-
-            for (int gamepadIndex = 0; gamepadIndex < numGameControllers; ++gamepadIndex)
-            {
-                if (gameControllerInstanceIds[gamepadIndex] == instanceId)
-                {
-                    duplicateInstance = true;
-                    break;
-                }
-            }
-
-            if (duplicateInstance)
-            {
-                joyFormatControllerName(name, sizeof(name), openedController);
-                VLOG_F(LOG_INPUT, "  %d. ignored duplicate controller instance %d: %s", i + 1, instanceId, name);
-                SDL_GameControllerClose(openedController);
-                continue;
-            }
-
-            int32_t const duplicateIdentity = joyFindDuplicateController(identity);
-            if (duplicateIdentity >= 0)
-            {
-                joyFormatControllerName(name, sizeof(name), openedController);
-                VLOG_F(LOG_INPUT, "  %d. ignored duplicate controller identity of pad %d, instance %d: %s guid=%s vid=%04x pid=%04x player=%d",
-                       i + 1, duplicateIdentity + 1, instanceId, name, identity.guid, identity.vendor, identity.product, identity.playerIndex);
-                SDL_GameControllerClose(openedController);
-                continue;
-            }
-
-            gameControllers[numGameControllers] = openedController;
-            gameControllerInstanceIds[numGameControllers] = instanceId;
-            gameControllerIdentities[numGameControllers] = identity;
-            joyFormatControllerName(name, sizeof(name), openedController);
-            VLOG_F(LOG_INPUT, "  %d. opened as pad %d, instance %d: %s guid=%s vid=%04x pid=%04x player=%d",
-                   i + 1, numGameControllers + 1, instanceId, name, identity.guid, identity.vendor, identity.product, identity.playerIndex);
-            numGameControllers++;
-
-            if (controller)
-                continue;
-
-            controller = openedController;
-            primaryGameControllerIndex = numGameControllers - 1;
-
-                joyFormatControllerName(name, sizeof(name), controller);
-                VLOG_F(LOG_INPUT, "Using controller: %s.", name);
-
-                joystick.flags      = 0;
-                joystick.numBalls   = 0;
-                joystick.numHats    = 0;
-                joystick.numAxes    = SDL_CONTROLLER_AXIS_MAX;
-                joystick.numButtons = SDL_CONTROLLER_BUTTON_MAX;
-
-                joystick.validButtons = UINT32_MAX;
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-                if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 14))
-                {
-                    joystick.numAxes = 0;
-                    for (int j = 0; j < SDL_CONTROLLER_AXIS_MAX; ++j)
-                        if (SDL_GameControllerHasAxis(controller, (SDL_GameControllerAxis)j))
-                            joystick.numAxes = j + 1;
-
-                    joystick.validButtons = 0;
-                    joystick.numButtons = 0;
-                    for (int j = 0; j < SDL_CONTROLLER_BUTTON_MAX; ++j)
-                        if (SDL_GameControllerHasButton(controller, (SDL_GameControllerButton)j))
-                        {
-                            joystick.numButtons = j + 1;
-                            joystick.validButtons |= (1 << j);
-                        }
-                }
-#endif
-                joystick.isGameController = 1;
-
-                Xfree(joystick.pAxis);
-                joystick.pAxis = (int32_t *)Xcalloc(joystick.numAxes, sizeof(int32_t));
-                DO_FREE_AND_NULL(joystick.pHat);
-
-                inputdevices |= DEV_JOYSTICK;
-
-#if SDL_VERSION_ATLEAST(2, 0, 18)
-                if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 18))
-                {
-                    if (SDL_GameControllerHasRumble(controller))
-                        joystick.hasRumble = 1;
-                    else DVLOG_F(LOG_INPUT, "Couldn't init controller rumble: %s.", SDL_GetError());
-                }
-                else
-#endif
-#if SDL_VERSION_ATLEAST(2, 0, 9)
-                if (EDUKE32_SDL_LINKED_PREREQ(linked, 2, 0, 9))
-                {
-                    if (!SDL_GameControllerRumble(controller, 1, 1, 1))
-                        joystick.hasRumble = 1;
-                    else DVLOG_F(LOG_INPUT, "Couldn't init controller rumble: %s.", SDL_GetError());
-                }
-#endif
+            joyOpenGamepads();
         }
+#endif
+    }
 
-        if (controller)
-            return;
+#if SDL_MAJOR_VERSION >= 2
+    // The primary pad stays the same one while it is there.
+    if (controller == nullptr || controller != gameControllers[primaryGameControllerIndex])
+    {
+        int slot = 0;
+        while (slot < numGameControllers && gameControllers[slot] == nullptr)
+            ++slot;
+        joyUseGamepad(slot < numGameControllers ? slot : -1);
+    }
+
+    if (controller != nullptr)
+    {
+        inputdevices |= DEV_JOYSTICK;
+        return;
+    }
 #endif
 
+    if (numjoysticks > 0)
+    {
         for (int i = 0; i < numjoysticks; i++)
         {
             if ((joydev = SDL_JoystickOpen(i)))
@@ -1406,17 +1499,8 @@ void uninitinput(void)
 
     for (int i = 0; i < MAX_LOCAL_GAMEPADS; ++i)
     {
-        auto &gameController = gameControllers[i];
-        if (gameController)
-        {
-            SDL_GameControllerClose(gameController);
-            gameController = nullptr;
-        }
-
-        gameControllerInstanceIds[i] = -1;
+        joyCloseGamepad(i);
         Bmemset(&gameControllerIdentities[i], 0, sizeof(gameControllerIdentities[i]));
-        gameControllerRumbleLow[i] = gameControllerRumbleHigh[i] = gameControllerRumbleTime[i] = 0;
-        gameControllerRumbleZeroTime[i] = 0;
     }
 #endif
 
@@ -2795,9 +2879,10 @@ int32_t handleevents_sdlcommon(SDL_Event *ev)
 # endif
 #endif
 #if SDL_MAJOR_VERSION >= 2
-        case SDL_CONTROLLERDEVICEADDED:
-        case SDL_CONTROLLERDEVICEREMOVED:
-            if (g_controllerHotplugCallback && SDL_NumJoysticks() != numjoysticks)
+        case SDL_JOYDEVICEADDED:
+        case SDL_JOYDEVICEREMOVED:
+            // (always: one pad off and another one on leaves the count as it was)
+            if (g_controllerHotplugCallback)
                 g_controllerHotplugCallback();
             break;
         case SDL_CONTROLLERAXISMOTION:
@@ -3344,16 +3429,7 @@ void joySetPrimaryGamepadIndex(int32_t const gamepadIndex)
     if (primaryGameControllerIndex == gamepadIndex && controller == gameControllers[gamepadIndex])
         return;
 
-    primaryGameControllerIndex = gamepadIndex;
-    controller = gameControllers[gamepadIndex];
-
-    joystick.bits = 0;
-    if (joystick.pAxis != nullptr)
-        Bmemset(joystick.pAxis, 0, joystick.numAxes * sizeof(int32_t));
-
-    char name[128];
-    joyFormatControllerName(name, sizeof(name), controller);
-    VLOG_F(LOG_INPUT, "Using controller: %s.", name);
+    joyUseGamepad(gamepadIndex);
 #else
     UNREFERENCED_PARAMETER(gamepadIndex);
 #endif
@@ -3388,12 +3464,14 @@ int32_t joyGetGamepadState(int32_t const gamepadIndex, gamepadstate_t * const st
         return -1;
 
     auto *const gameController = gameControllers[gamepadIndex];
-    if (gameController == nullptr)
+    if (gameController == nullptr || !SDL_GameControllerGetAttached(gameController))
         return -1;
 
-    SDL_GameControllerUpdate();
-
     state->connected = 1;
+
+    // Another program has the focus: the pad is there, but nobody plays with it here.
+    if (!appactive && !engineBackgroundMode())
+        return 0;
 
     for (int axis = 0; axis < GAMEPAD_AXIS_COUNT; ++axis)
         state->axes[axis] = SDL_GameControllerGetAxis(gameController, (SDL_GameControllerAxis)axis);
