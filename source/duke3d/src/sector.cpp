@@ -444,6 +444,11 @@ void G_AnimateCamSprite(int smoothRatio)
 
             // EDuke32 extension: xvel of viewscreen determines active distance
             int const activeDist = sprite[spriteNum].xvel > 0 ? sprite[spriteNum].xvel : VIEWSCREEN_ACTIVE_DISTANCE;
+
+            // the turn stays free for the view of the player who is near this screen
+            if (G_HaveSplitScreen() && dist(&sprite[pPlayer->i], &sprite[spriteNum]) >= activeDist)
+                continue;
+
             if (OW(spriteNum) >= 0 && dist(&sprite[pPlayer->i], &sprite[spriteNum]) < activeDist)
             {
                 int const viewscrShift = G_GetViewscreenSizeShift((uspriteptr_t)&sprite[spriteNum]);
