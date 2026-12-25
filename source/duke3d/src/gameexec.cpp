@@ -1369,7 +1369,7 @@ static int32_t VM_ResetPlayer(int const playerNum, int32_t vmFlags, int32_t cons
             CAMERACLOCK = (int32_t) totalclock;
         }
 
-        if (RedSplit_LocalMatch() || g_survivalMode)
+        if (RedSplit_LocalMatch())
             P_ResetMultiPlayer(playerNum);
 #ifndef NETCODE_DISABLE
         if (g_netServer)

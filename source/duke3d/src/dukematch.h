@@ -56,7 +56,8 @@ int32_t DukeMatch_BotCount(void);
 int32_t DukeMatch_IsBot(int32_t playerNum);
 int32_t DukeMatch_BotControlsPlayer(int32_t playerNum);
 
-// True for any local game with more than one player: split-screen humans, Duke Bots or both.
+// True for any local game with more than one player (split-screen humans, Duke Bots or both) and for
+// Survival, also with one player: a dead player comes back and the level goes on.
 // Use it for gameplay rules; screen layout code keeps using g_fakeMultiMode (the human count).
 int32_t RedSplit_LocalMatch(void);
 

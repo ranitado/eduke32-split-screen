@@ -7456,6 +7456,7 @@ static int32_t Menu_GetSelectedSimpleLevel(void)
 static void Menu_ApplySimpleGameMode(int32_t const mode)
 {
     DukeMatch_EndForMenu("a new game");
+    Survival_EndForMenu("a new game");
 
     int const localPlayerCount = mode == MENU_SIMPLE_GAMEMODE_SINGLE ? 1 : Menu_GetPendingLocalPlayerCount();
 

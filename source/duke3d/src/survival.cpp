@@ -54,6 +54,7 @@ See the GNU General Public License for more details.
 #include "screens.h"
 #include "screenshot.h"
 #include "cmdline.h"
+#include "dukematch.h"
 #include "input.h"
 #include "arena.h"
 #include "splitscreen.h"
@@ -10168,6 +10169,7 @@ void Survival_StartGame(void)
     SurvivalOptions_t const &o = g_survivalOptions;
     int32_t const humans = clamp<int32_t>(o.players, 1, SV_MAX_HUMANS);
 
+    DukeMatch_EndForMenu("a Survival game");
     if (g_survivalMode)
         Sv_LeaveMode();
     Sv_ResetState();

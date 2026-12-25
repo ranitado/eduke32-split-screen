@@ -28,6 +28,7 @@ as published by the Free Software Foundation.
 #include "savegame.h"
 #include "splitscreen.h"
 #include "cmdline.h"
+#include "survival.h"
 #include "dukematch.h"
 #include "dukematch_compat.h"
 
@@ -75,7 +76,7 @@ int32_t DukeMatch_IsBot(int32_t const playerNum)
 
 int32_t RedSplit_LocalMatch(void)
 {
-    return g_fakeMultiMode > 1 || (g_redSplitDukeMatchMode && numplayers < 2);
+    return g_fakeMultiMode > 1 || ((g_redSplitDukeMatchMode || g_survivalMode) && numplayers < 2);
 }
 
 int32_t DukeMatch_BotControlsPlayer(int32_t const playerNum)
@@ -3746,6 +3747,7 @@ void DukeMatch_StartMatch(dukematch_options_t options)
     options.botSkill = clamp<int32_t>(options.botSkill, 0, 3);
     options.level = DukeMatch_ValidLevel(options.level);
 
+    Survival_EndForMenu("a Duke Match");
     if (!g_redSplitDukeMatchMode)
         DukeMatch_SaveRules();
 
