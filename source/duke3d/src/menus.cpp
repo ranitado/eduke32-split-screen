@@ -3970,6 +3970,31 @@ static void Menu_SetSelectedPlayerEquipPickupOption(int32_t const newOption)
     }
 }
 
+// A setting changed in the menus is written (eduke32.cfg and settings.cfg, as the exit save does) once
+// the menu is closed, or a second after the last change while it stays open: the Xbox app is suspended
+// and then terminated, it hardly ever gets to the exit save (G_Shutdown).
+static int32_t  m_settingsChanged;
+static uint32_t m_settingsChangedTime;
+
+static void Menu_SettingsChanged(void)
+{
+    m_settingsChanged = 1;
+    m_settingsChangedTime = timerGetTicks();
+}
+
+// Every frame, from M_DisplayMenus.
+static void Menu_SaveChangedSettings(void)
+{
+    if (!m_settingsChanged)
+        return;
+
+    if ((g_player[myconnectindex].ps->gm & MODE_MENU) && timerGetTicks() - m_settingsChangedTime < 1000)
+        return;
+
+    m_settingsChanged = 0;
+    CONFIG_WriteSetup(2);  // 2: the config stays loaded, the game goes on
+}
+
 static void Menu_ApplySelectedPlayerSetup(void)
 {
     if (Menu_IsEditingPrimaryPlayerSetup())
@@ -3982,7 +4007,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
             Bstrncpyz(g_player[myconnectindex].user_name, szPlayerName, sizeof(g_player[myconnectindex].user_name));
         G_UpdatePlayerFromMenu();
         P_SetupMiscInputSettings();
-        CONFIG_WriteSetup(2);
+        Menu_SettingsChanged();
         return;
     }
 
@@ -4008,7 +4033,7 @@ static void Menu_ApplySelectedPlayerSetup(void)
         P_ApplyMiscInputSettings(playerNum);
     }
 
-    CONFIG_WriteSetup(2);
+    Menu_SettingsChanged();
 }
 
 static void Menu_UpdatePlayerSetupEntries(void)
@@ -4110,6 +4135,7 @@ static void Menu_SetKeyboardScanCode(MenuCustom2Col_t* columnEntry, const int32_
     CONFIG_MapKey(columnEntry->linkIndex,
                     ud.config.KeyboardKeys[columnEntry->linkIndex][0], key[0],
                     ud.config.KeyboardKeys[columnEntry->linkIndex][1], key[1]);
+    Menu_SettingsChanged();
 }
 
 /*
@@ -5901,6 +5927,7 @@ static void Menu_PreInput(MenuEntry_t *entry)
             key[1] = ud.config.KeyboardKeys[column->linkIndex][1];
             *column->column[M_KEYBOARDKEYS.currentColumn] = 0xff;
             CONFIG_MapKey(column->linkIndex, ud.config.KeyboardKeys[column->linkIndex][0], key[0], ud.config.KeyboardKeys[column->linkIndex][1], key[1]);
+            Menu_SettingsChanged();
             S_PlaySound(KICK_HIT);
             KB_ClearKeyDown(sc_Delete);
         }
@@ -7708,6 +7735,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
         ud.setup.xdim = xres;
         ud.setup.ydim = yres;
         ud.setup.bpp = bpp;
+        Menu_SettingsChanged();
     }
     else if (entry == &ME_SOUND_RESTART)
     {
@@ -7777,6 +7805,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
         }
 
         Menu_RefreshSoundProperties();
+        Menu_SettingsChanged();
     }
     else if (entry == &ME_SAVESETUP_CLEANUP)
     {
@@ -8035,13 +8064,6 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
         else
             Menu_ApplySelectedPlayerSetup();
     }
-    else if (entry == &ME_JOYSTICK_RUMBLE ||
-             entry == &ME_JOYSTICK_LOOKINVERT ||
-             entry == &ME_JOYSTICK_AIM_ASSIST ||
-             entry == &ME_JOYSTICK_VIEW_CENTERING)
-    {
-        CONFIG_WriteSetup(2);
-    }
     else if (entry == &ME_DISPLAYSETUP_UPSCALING)
     {
         if (in3dmode())
@@ -8162,12 +8184,6 @@ static int32_t Menu_EntryRangeFloatDidModify(MenuEntry_t *entry)
     else if (entry == &ME_COLCORR_CONTRAST || entry == &ME_COLCORR_SATURATION)
     {
         videoSetPalette(ud.brightness>>2, g_player[myconnectindex].ps->palette, 0);
-    }
-    else if (entry == &ME_JOYSTICKAXIS_SENSITIVITY ||
-             entry == &ME_JOYSTICK_HORIZONTALAIMSENSITIVITY ||
-             entry == &ME_JOYSTICK_VERTICALAIMSENSITIVITY)
-    {
-        CONFIG_WriteSetup(2);
     }
 
     return 0;
@@ -8529,16 +8545,23 @@ static void Menu_Verify(int32_t input)
             r_splitscreen_brightness = 3.f;
             r_splitscreen_brightnessrecip = 1.f / r_splitscreen_brightness;
             videoSetPalette(ud.brightness>>2,g_player[myconnectindex].ps->palette,0);
+            Menu_SettingsChanged();
         }
         break;
 
     case MENU_KEYSRESETVERIFY:
         if (input)
+        {
             CONFIG_SetDefaultKeys(keydefaults);
+            Menu_SettingsChanged();
+        }
         break;
     case MENU_KEYSCLASSICVERIFY:
         if (input)
+        {
             CONFIG_SetDefaultKeys(oldkeydefaults);
+            Menu_SettingsChanged();
+        }
         break;
     case MENU_JOYDEFAULTVERIFY:
         if (input)
@@ -8549,6 +8572,7 @@ static void Menu_Verify(int32_t input)
                 CONFIG_SetSplitScreenGameControllerDefaults(Menu_GetSelectedJoystickController());
 
             Menu_PopulateJoystick();
+            Menu_SettingsChanged();
         }
         break;
     case MENU_KEYOVERRIDEVERIFY:
@@ -8627,6 +8651,7 @@ static void Menu_TextFormSubmit(char *input)
             ud.lockout = 0;
         }
 
+        Menu_SettingsChanged();
         S_PlaySound(PISTOL_BODYHIT);
         Menu_Change(MENU_GAMESETUP);
         break;
@@ -11111,6 +11136,7 @@ static int32_t Menu_RunInput_EntryOption_Modify(MenuEntry_t *entry, MenuOption_t
             *((int32_t*)object->data) = newValue;
 
         Menu_EntryOptionDidModify(entry);
+        Menu_SettingsChanged();
 
         return 0;
     }
@@ -11185,6 +11211,8 @@ static void Menu_RunInput_EntryCustom2Col_Activate(MenuEntry_t *entry)
 
 static void Menu_RunInput_EntryRangeInt32_MovementVerify(MenuEntry_t *entry, MenuRangeInt32_t *object, int32_t newValue)
 {
+    if (*object->variable != newValue)  // (a mouse drag repeats the same value every frame)
+        Menu_SettingsChanged();
     if (!Menu_EntryRangeInt32Modify(entry, newValue))
         *object->variable = newValue;
 }
@@ -11243,6 +11271,8 @@ static void Menu_RunInput_EntryRangeInt32_Movement(MenuEntry_t *entry, MenuRange
 
 static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
 {
+    if (*object->variable != newValue)
+        Menu_SettingsChanged();
     if (!Menu_EntryRangeFloatModify(entry, newValue))
     {
         *object->variable = newValue;
@@ -11399,6 +11429,8 @@ static void Menu_RunInput_EntryString_Submit(/*MenuEntry_t *entry, */MenuString_
     {
         if (object->variable)
             strncpy(object->variable, object->editfield, object->bufsize);
+        if (g_currentMenu != MENU_SAVE)  // (saving a game writes the config itself)
+            Menu_SettingsChanged();
     }
 
     if (g_currentMenu == MENU_PLAYER && object == &MEO_PLAYER_NAME)
@@ -12254,6 +12286,7 @@ void M_DisplayMenus(void)
     vec2_t origin = { 0, 0 }, previousOrigin = { 0, 0 };
 
     Net_GetPackets();
+    Menu_SaveChangedSettings();
 
     if ((g_player[myconnectindex].ps->gm&MODE_MENU) == 0)
     {
