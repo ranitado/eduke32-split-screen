@@ -611,23 +611,151 @@ void Survival_DrawHud(int32_t const playerNum, int32_t const x, int32_t const y,
     }
 }
 
+//////////////////////////////////////////////////////////////////////////////
+// Results: the campaign's screen between levels, with Survival's numbers
+//////////////////////////////////////////////////////////////////////////////
+
+#define RESULT_GREEN 11
+#define RESULT_RED   2
+#define RESULT_STEPS 6  // its rows come in one after the other
+
+static void Hud_ResultRow(int32_t const labelX, int32_t const valueX, int32_t const y, char const *const label, char const *const value,
+                          int32_t const pal = 0)
+{
+    gametext(labelX, y, label);
+    if (value)
+        gametext_(valueX << 16, y << 16, value, 0, pal, 0, 0, TEXT_XRIGHT | TEXT_CONSTWIDTHNUMS);
+}
+
+static void Hud_ResultNumber(int32_t const labelX, int32_t const valueX, int32_t const y, char const *const label, int32_t const number)
+{
+    char text[16];
+    Bsnprintf(text, sizeof(text), "%d", number);
+    Hud_ResultRow(labelX, valueX, y, label, text);
+}
+
+static void Hud_DrawResults(int32_t const step)
+{
+    int32_t const tile = BONUSSCREEN + (ud.volume_number == 1 ? 5 : 0);
+    rotatesprite_fs(160 << 16, 100 << 16, 65536, 0, tile, 0, 0, 2 + 8 + 64 + BGSTRETCH);
+    int32_t const pose = ((int32_t)totalclock >> 5) & 3;
+    if (pose)
+        rotatesprite_fs(199 << 16, 31 << 16, 65536, 0, tile + (pose == 2 ? 2 : 1), 0, 0, 2 + 8 + 16 + 64 + BGSTRETCH);
+
+    if (g_mapInfo[ud.volume_number * MAXLEVELS + ud.level_number].name)
+        menutext_center(14, g_mapInfo[ud.volume_number * MAXLEVELS + ud.level_number].name);
+    menutext_center(30, Survival_ResultTitle());
+
+    char timeText[16];
+    int32_t const seconds = Survival_ResultSeconds();
+    Bsnprintf(timeText, sizeof(timeText), "%d:%02d", seconds / 60, seconds % 60);
+
+    int32_t players[MAXPLAYERS], playerCount = 0;
+    for (int32_t TRAVERSE_CONNECT(p))
+        players[playerCount++] = p;
+
+    if (playerCount < 2)
+    {
+        int32_t const x = 10, valueX = 170;
+        if (step >= 1)
+            Hud_ResultNumber(x, valueX, 68, "Waves Cleared:", Survival_ResultWaves());
+        if (step >= 2)
+            Hud_ResultNumber(x, valueX, 80, "Enemies Killed:", Survival_ResultKills());
+        if (step >= 3)
+            Hud_ResultNumber(x, valueX, 92, "Max Combo:", Survival_ResultPlayerBestStreak(players[0]));
+        if (step >= 4)
+        {
+            if (Survival_ResultVictory())
+                Hud_ResultNumber(x, valueX, 108, "Lives Left:", Survival_ResultLives());
+            else
+                Hud_ResultNumber(x, valueX, 108, "Lives Found:", Survival_ResultExtraLives());
+        }
+        if (step >= 5)
+            Hud_ResultRow(x, valueX, 120, "Your Time:", timeText);
+        if (step >= 6)
+            gametext(x, 136, Survival_ResultDifficulty());
+    }
+    else
+    {
+        // A column for each player (the best green, the most deaths red), then the team's rows.
+        static struct
+        {
+            char const *label;
+            int32_t (*value)(int32_t);
+            int32_t pal;
+        } const rows[] = {
+            { "Enemies Killed", Survival_ResultPlayerKills, RESULT_GREEN },
+            { "Deaths", Survival_ResultPlayerDeaths, RESULT_RED },
+            { "Lives Found", Survival_ResultPlayerLivesFound, RESULT_GREEN },
+            { "Max Combo", Survival_ResultPlayerBestStreak, RESULT_GREEN },
+        };
+        int32_t const x = 12, valueX = 156, columnStep = 32;
+        char text[16];
+        for (int32_t i = 0; i < playerCount; ++i)
+        {
+            Bsnprintf(text, sizeof(text), "P%d", players[i] + 1);
+            gametext_((valueX + i * columnStep) << 16, 56 << 16, text, 0, 0, 0, 0, TEXT_XRIGHT);
+        }
+        for (int32_t r = 0; r < ARRAY_SSIZE(rows) && step > r; ++r)
+        {
+            int32_t const y = 69 + r * 10;
+            int32_t most = 0;
+            for (int32_t i = 0; i < playerCount; ++i)
+                most = max(most, rows[r].value(players[i]));
+            gametext(x, y, rows[r].label);
+            for (int32_t i = 0; i < playerCount; ++i)
+            {
+                int32_t const value = rows[r].value(players[i]);
+                Bsnprintf(text, sizeof(text), "%d", value);
+                gametext_((valueX + i * columnStep) << 16, y << 16, text, 0, value > 0 && value == most ? rows[r].pal : 0, 0, 0,
+                          TEXT_XRIGHT | TEXT_CONSTWIDTHNUMS);
+            }
+        }
+        if (step >= 5)
+        {
+            Hud_ResultNumber(x, valueX, 114, "Waves Cleared:", Survival_ResultWaves());
+            Hud_ResultNumber(x, valueX, 124, "Total Kills:", Survival_ResultKills());
+            // (Killed by another enemy's shot or blast: in the total, in nobody's column.)
+            Hud_ResultNumber(x, valueX, 134, "By Enemies:", Survival_ResultOtherKills());
+        }
+        if (step >= 6)
+        {
+            Hud_ResultNumber(x, valueX, 144, "Lives Left:", Survival_ResultLives());
+            Hud_ResultRow(x, valueX, 154, "Your Time:", timeText);
+            gametext(x, 167, Survival_ResultDifficulty());
+        }
+    }
+
+    char again[32], menu[32];
+    Survival_ResultPrompts(again, menu, (int32_t)sizeof(again));
+    int32_t const pulse = sintable[((int32_t)totalclock << 5) & 2047] >> 11;
+    gametext_center_shade(182, again, pulse);
+    gametext_center_shade(192, menu, pulse);
+}
+
 void Survival_ResultsScreen(void)
 {
+    fadepal(0, 0, 0, 0, 252, 28);
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
-    P_SetGamePalette(g_player[myconnectindex].ps, BASEPAL, 0);
-    KB_FlushKeyboardQueue();
+    videoClearScreen(0);
+    videoNextPage();
+    renderFlushPerms();
     S_StopMusic();
     FX_StopAllSounds();
     S_ClearSoundLocks();
+    FX_SetReverb(0);
+    P_SetGamePalette(g_player[myconnectindex].ps, BASEPAL, 8 + 2 + 1);
+    G_FadePalette(0, 0, 0, 252);
     if (ud.config.MusicToggle)
         S_PlaySound(BONUSMUSIC);
     I_ClearAllInput();
     totalclock = 0;
+    Hud_DrawResults(0);
+    videoNextPage();
+    fadepal(0, 0, 0, 252, 0, -12);
+    totalclock = 0;
 
-    SvView_t const v = { 0, 0, xdim, ydim, min<float>(ydim, xdim * 0.75f) / 100.f };
-    char again[32], menu[32];
-    Survival_ResultPrompts(again, menu, (int32_t)sizeof(again));
-    int32_t choice = 0;
+    int32_t step = 0, all = 0, choice = 0;
     while (!choice)
     {
         if (gameHandleEvents() && quitevent)
@@ -635,18 +763,26 @@ void Survival_ResultsScreen(void)
         MUSIC_Update();
         if (engineFPSLimit(true))
         {
+            int32_t const now = all ? RESULT_STEPS : min<int32_t>((int32_t)totalclock / (TICRATE / 2), RESULT_STEPS);
+            if (now > step)
+            {
+                step = now;
+                S_PlaySound(PIPEBOMB_EXPLODE);
+            }
             videoClearScreen(0);
-            Hud_Text(v, xdim * 0.5f, v.unit * 12.f, v.unit * 9.f, Survival_ResultTitle(), TEXT_XCENTER);
-            Hud_Text(v, xdim * 0.5f, v.unit * 88.f, v.unit * 4.f, again, TEXT_XCENTER);
-            Hud_Text(v, xdim * 0.5f, v.unit * 93.f, v.unit * 4.f, menu, TEXT_XCENTER);
+            Hud_DrawResults(step);
             videoNextPage();
         }
-        // (Not at once: a button held from the game.)
-        if (totalclock > TICRATE)
-            choice = Survival_ResultChoice();
-        else
+        // (Not at once: a button held from the game. The first press brings in the rest of the rows.)
+        if (totalclock < TICRATE / 2)
             I_ClearAllInput();
+        else if ((choice = Survival_ResultChoice()) != 0 && step < RESULT_STEPS)
+        {
+            choice = 0, all = 1;
+            I_ClearAllInput();
+        }
     }
     I_ClearAllInput();
     FX_StopAllSounds();
+    fadepal(0, 0, 0, 0, 252, 28);
 }
