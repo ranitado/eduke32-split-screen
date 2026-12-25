@@ -71,6 +71,7 @@ enum MenuIndex_t {
     MENU_SKILL          = 110,
     MENU_LEVELREPLAY    = 111,
     MENU_LEVELREPLAYVERIFY = 112,
+    MENU_DUKEMATCHSETUP = 113,
     MENU_GAMESETUP      = 200,
     MENU_UPDATECHECK    = 201,
     MENU_OPTIONS        = 202,
@@ -508,6 +509,7 @@ int G_CheckPlayerColor(int color);
 void Menu_Init(void);
 void Menu_Open(uint8_t playerID);
 void Menu_Close(uint8_t playerID);
+void Menu_OpenSetupAfterGame(MenuID_t menuID);
 void Menu_ResumeNewGameAfterAddonRelaunch(int32_t gameMode, int32_t playerCount, int32_t volumeNum, int32_t levelNum, int32_t skillNum);
 #if defined(_WIN32) && !defined(EDUKE32_UWP) && defined(SPLITSCREEN_MOD_HACKS)
 int32_t Menu_RunSplitScreenUpdaterMode(int argc, char const* const* argv);
