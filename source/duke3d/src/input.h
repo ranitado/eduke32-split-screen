@@ -37,7 +37,24 @@ extern int32_t I_AdvanceTrigger(void);
 extern int32_t I_GeneralTrigger(void);
 extern int32_t I_ReturnTrigger(void);
 extern int32_t I_EscapeTrigger(void);
-extern int32_t I_GetMenuAdvanceGamepadIndex(void);
+enum : uint32_t
+{
+    GAMEPADSTATE_TRIGGERLEFT  = 1u << 30,
+    GAMEPADSTATE_TRIGGERRIGHT = 1u << 31,
+};
+
+// Which devices are being used. Call once per frame, in menus and in play.
+extern void I_PollInputDevices(void);
+// The buttons pressed on this pad since the last frame, triggers included (GAMEPADSTATE_*).
+extern uint32_t I_GetNewGamepadButtons(int32_t gamepadIndex);
+// The key (scan code) or mouse button (-1) pressed since the last frame, 0: none.
+extern int32_t I_GetNewKeyPress(void);
+// The device that chose something in a menu a moment ago (SPLITSCREEN_INPUT_*), NONE if nobody did. Each press counts once.
+extern int32_t I_TakeStartingInput(void);
+// On a console nobody has a keyboard until a key is pressed. -consoleinput: the same on a PC, for tests.
+extern int32_t g_consoleInputRules;
+extern int32_t I_ConsoleInputRules(void);
+extern int32_t I_KeyboardIsReal(void);
 extern int32_t I_MenuGamepadActivity(void);
 
 extern void I_LockNonPrimaryMenuGamepads(int32_t milliseconds);

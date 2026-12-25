@@ -1576,6 +1576,7 @@ void G_DrawSplitScreenConfigMenus(void)
 
 void G_UpdateSplitScreenLocalInputs(void)
 {
+    I_PollInputDevices();
     M_UpdateDeveloperModeToggle();
     G_UpdateSplitScreenKeyboardMenuInput();
 

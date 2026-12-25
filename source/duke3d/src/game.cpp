@@ -7478,6 +7478,10 @@ int app_main(int argc, char const* const* argv)
         CONFIG_SetupMouse();
         CONFIG_SetupJoystick();
 
+        if (I_ConsoleInputRules())
+            CONTROL_LastSeenInput = LastSeenInput::Joystick;
+        G_RebuildActiveInputs();
+
         CONTROL_JoystickEnabled = (ud.setup.usejoystick && CONTROL_JoyPresent);
         CONTROL_MouseEnabled    = (ud.setup.usemouse && CONTROL_MousePresent);
     }

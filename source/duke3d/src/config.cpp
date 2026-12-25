@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "osdcmds.h"
 #include "renderlayer.h"
 #include "cmdline.h"
+#include "input.h"
 
 #include "vfs.h"
 
@@ -52,6 +53,7 @@ static int32_t constexpr CONFIG_CONTROLLER_VIEW_CENTERING_MED = 5;
 static int32_t constexpr CONFIG_CONTROLLER_VIEW_CENTERING_FAST = 8;
 static int32_t constexpr CONFIG_CONTROLLER_VIEW_CENTERING_LEGACY_DEFAULT = 4;
 static int32_t g_controllerViewCenteringDefaultMigrated = 0;
+#define SPLITSCREEN_INPUT_CONFIG_VERSION 1
 
 static void CONFIG_MigrateModernControllerDefaults(void);
 
@@ -443,6 +445,26 @@ void CONFIG_SetDefaultKeys(const char (*keyptr)[MAXGAMEFUNCLEN], bool lazy/*=fal
     }
 }
 
+// Player 1 has the keyboard, or the first pad on a console. The others have none of their own (Auto).
+static void CONFIG_SetDefaultSplitScreenInputs(void)
+{
+    for (auto &input : ud.config.SplitScreenPlayerInput)
+        input = SPLITSCREEN_INPUT_NONE;
+    ud.config.SplitScreenPlayerInput[0] = I_ConsoleInputRules() ? SPLITSCREEN_INPUT_GAMEPAD1 : SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+}
+
+static void CONFIG_NormalizeSplitScreenInputs(void)
+{
+    for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
+    {
+        auto &input = ud.config.SplitScreenPlayerInput[i];
+        input = G_NormalizeSplitScreenInput(input);
+        // Keyboard and pad together, up to v0.5.
+        if (input >= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1 && input <= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD4)
+            input = i == 0 ? SPLITSCREEN_INPUT_KEYBOARD_MOUSE : SPLITSCREEN_INPUT_GAMEPAD1 + input - SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1;
+    }
+}
+
 void CONFIG_SetDefaults(void)
 {
     ud.config.scripthandle = -1;
@@ -529,18 +551,7 @@ void CONFIG_SetDefaults(void)
     ud.config.JoystickAimAssist = 1;
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     ud.config.SplitScreenHudStyle = HUD_STYLE_SPLITSCREEN;
-#ifdef EDUKE32_UWP
-    // A console has no keyboard or mouse by default, so the first pad is player 1.
-    ud.config.SplitScreenPlayerInput[0] = SPLITSCREEN_INPUT_GAMEPAD1;
-    ud.config.SplitScreenPlayerInput[1] = SPLITSCREEN_INPUT_GAMEPAD2;
-    ud.config.SplitScreenPlayerInput[2] = SPLITSCREEN_INPUT_GAMEPAD3;
-    ud.config.SplitScreenPlayerInput[3] = SPLITSCREEN_INPUT_GAMEPAD4;
-#else
-    ud.config.SplitScreenPlayerInput[0] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
-    ud.config.SplitScreenPlayerInput[1] = SPLITSCREEN_INPUT_GAMEPAD1;
-    ud.config.SplitScreenPlayerInput[2] = SPLITSCREEN_INPUT_GAMEPAD2;
-    ud.config.SplitScreenPlayerInput[3] = SPLITSCREEN_INPUT_GAMEPAD3;
-#endif
+    CONFIG_SetDefaultSplitScreenInputs();
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERPROFILES; ++i)
     {
         ud.config.SplitScreenJoystickAimWeight[i] = ud.config.JoystickAimWeight;
@@ -1394,6 +1405,44 @@ void CONFIG_SetGameControllerDefaultsClear()
     }
 }
 
+static void CONFIG_ReadSplitScreenInputs(void)
+{
+    auto &inputs = ud.config.SplitScreenPlayerInput;
+
+    for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
+    {
+        char key[32];
+        Bsnprintf(key, sizeof(key), "SplitScreenPlayer%dInput", i + 1);
+        SCRIPT_GetNumber(ud.config.scripthandle, "Controls", key, &inputs[i]);
+    }
+    CONFIG_NormalizeSplitScreenInputs();
+
+    int32_t version = 0;
+    SCRIPT_GetNumber(ud.config.scripthandle, "Controls", "SplitScreenInputVersion", &version);
+    if (version >= SPLITSCREEN_INPUT_CONFIG_VERSION)
+        return;
+
+    // An older version's file, put right once. Those versions saved a keyboard for any player whose pad was off.
+    auto const sameInputs = [&inputs](int32_t const input1, int32_t const input2, int32_t const input3, int32_t const input4)
+    {
+        return inputs[0] == input1 && inputs[1] == input2 && inputs[2] == input3 && inputs[3] == input4;
+    };
+
+    if (I_ConsoleInputRules())
+    {
+        if (G_GetSplitScreenInputGamepadIndex(inputs[0]) < 0
+            || sameInputs(SPLITSCREEN_INPUT_GAMEPAD1, SPLITSCREEN_INPUT_GAMEPAD2, SPLITSCREEN_INPUT_GAMEPAD3, SPLITSCREEN_INPUT_GAMEPAD4))
+            CONFIG_SetDefaultSplitScreenInputs();
+    }
+    else if (sameInputs(SPLITSCREEN_INPUT_KEYBOARD_MOUSE, SPLITSCREEN_INPUT_GAMEPAD1, SPLITSCREEN_INPUT_GAMEPAD2, SPLITSCREEN_INPUT_GAMEPAD3))
+        CONFIG_SetDefaultSplitScreenInputs();
+
+    for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
+        if (inputs[i] == SPLITSCREEN_INPUT_GAMEPAD5  // "None" in v0.5, and there was no fifth pad before
+            || (i > 0 && I_ConsoleInputRules() && inputs[i] == SPLITSCREEN_INPUT_KEYBOARD_MOUSE))
+            inputs[i] = SPLITSCREEN_INPUT_NONE;
+}
+
 int CONFIG_ReadSetup(void)
 {
     char tempbuf[1024];
@@ -1536,19 +1585,11 @@ int CONFIG_ReadSetup(void)
     if (!CommandName)
         Bstrncpyz(ud.config.SplitScreenPlayerName[0], szPlayerName, sizeof(ud.config.SplitScreenPlayerName[0]));
 
+    CONFIG_ReadSplitScreenInputs();
+
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
     {
         int const playerNumber = i + 1;
-
-        Bsprintf(tempbuf, "SplitScreenPlayer%dInput", playerNumber);
-        SCRIPT_GetNumber(ud.config.scripthandle, "Controls", tempbuf, &ud.config.SplitScreenPlayerInput[i]);
-        ud.config.SplitScreenPlayerInput[i] = G_NormalizeSplitScreenInput(ud.config.SplitScreenPlayerInput[i]);
-        if (ud.config.SplitScreenPlayerInput[i] >= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1
-            && ud.config.SplitScreenPlayerInput[i] <= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD4)
-        {
-            int32_t const gamepadIndex = ud.config.SplitScreenPlayerInput[i] - SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1;
-            ud.config.SplitScreenPlayerInput[i] = i == 0 ? SPLITSCREEN_INPUT_KEYBOARD_MOUSE : SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-        }
 
         Bsprintf(tempbuf, "SplitScreenPlayer%dAutoAim", playerNumber);
         SCRIPT_GetNumber(ud.config.scripthandle, "Controls", tempbuf, &ud.config.SplitScreenPlayerAutoAim[i]);
@@ -1688,6 +1729,34 @@ void CONFIG_WriteSettings(void) // save binds and aliases to <cfgname>_settings.
     }
 
     LOG_F(ERROR, "Unable to write %s: %s.", filename, strerror(errno));
+}
+
+static void CONFIG_PutSplitScreenInputs(void)
+{
+    CONFIG_NormalizeSplitScreenInputs();
+
+    for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
+    {
+        char key[32];
+        Bsnprintf(key, sizeof(key), "SplitScreenPlayer%dInput", i + 1);
+        SCRIPT_PutNumber(ud.config.scripthandle, "Controls", key, ud.config.SplitScreenPlayerInput[i], FALSE, FALSE);
+    }
+    SCRIPT_PutNumber(ud.config.scripthandle, "Controls", "SplitScreenInputVersion", SPLITSCREEN_INPUT_CONFIG_VERSION, FALSE, FALSE);
+}
+
+// Only who plays with what, for changes in the middle of a game. The rest of the file stays as it is.
+void CONFIG_WriteSplitScreenInputs(void)
+{
+    if (!ud.config.setupread) return;
+
+    if (ud.config.scripthandle < 0)
+        ud.config.scripthandle = buildvfs_exists(g_setupFileName) ? SCRIPT_Load(g_setupFileName) : SCRIPT_Init(g_setupFileName);
+
+    if (ud.config.scripthandle < 0)
+        return;
+
+    CONFIG_PutSplitScreenInputs();
+    SCRIPT_Save(ud.config.scripthandle, g_setupFileName);
 }
 
 void CONFIG_WriteSetup(uint32_t flags)
@@ -1882,6 +1951,8 @@ void CONFIG_WriteSetup(uint32_t flags)
     ud.config.AutoAim = clamp(ud.config.AutoAim, 0, 2);
     ud.config.SplitScreenPlayerAutoAim[0] = ud.config.AutoAim;
 
+    CONFIG_PutSplitScreenInputs();
+
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
     {
         int const playerNumber = i + 1;
@@ -1889,17 +1960,6 @@ void CONFIG_WriteSetup(uint32_t flags)
         CONFIG_ClampPlayerName(ud.config.SplitScreenPlayerName[i]);
         if (CONFIG_IsBlankPlayerName(ud.config.SplitScreenPlayerName[i]))
             CONFIG_SetDefaultSplitScreenPlayerName(i);
-
-        ud.config.SplitScreenPlayerInput[i] = G_NormalizeSplitScreenInput(ud.config.SplitScreenPlayerInput[i]);
-        if (ud.config.SplitScreenPlayerInput[i] >= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1
-            && ud.config.SplitScreenPlayerInput[i] <= SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD4)
-        {
-            int32_t const gamepadIndex = ud.config.SplitScreenPlayerInput[i] - SPLITSCREEN_INPUT_KEYBOARD_GAMEPAD1;
-            ud.config.SplitScreenPlayerInput[i] = i == 0 ? SPLITSCREEN_INPUT_KEYBOARD_MOUSE : SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-        }
-
-        Bsprintf(buf, "SplitScreenPlayer%dInput", playerNumber);
-        SCRIPT_PutNumber(ud.config.scripthandle, "Controls", buf, ud.config.SplitScreenPlayerInput[i], FALSE, FALSE);
 
         Bsprintf(buf, "SplitScreenPlayer%dAutoAim", playerNumber);
         SCRIPT_PutNumber(ud.config.scripthandle, "Controls", buf, ud.config.SplitScreenPlayerAutoAim[i], FALSE, FALSE);

@@ -7236,85 +7236,49 @@ static int32_t Menu_GetSkillSound(int32_t const skillIndex)
     }
 }
 
-static int32_t Menu_SplitScreenInputsOverlap(int32_t inputA, int32_t inputB)
+// The device that starts or loads a game is player 1's. playerMask: the players of that game.
+static void Menu_AssignStartingInputToPlayer(uint32_t const playerMask)
 {
-    inputA = G_NormalizeSplitScreenInput(inputA);
-    inputB = G_NormalizeSplitScreenInput(inputB);
+    int32_t const startingInput = I_TakeStartingInput();
+    int32_t const oldInput = G_GetSplitScreenPlayerInput(myconnectindex);
+    int32_t const gamepadIndex = G_GetSplitScreenInputGamepadIndex(startingInput);
+    bool const onePlayer = (playerMask & (playerMask - 1)) == 0;
 
-    if (inputA == SPLITSCREEN_INPUT_NONE || inputB == SPLITSCREEN_INPUT_NONE)
-        return 0;
-
-    if (G_SplitScreenInputHasKeyboardMouse(inputA) && G_SplitScreenInputHasKeyboardMouse(inputB))
-        return 1;
-
-    int32_t const gamepadA = G_GetSplitScreenInputGamepadIndex(inputA);
-    int32_t const gamepadB = G_GetSplitScreenInputGamepadIndex(inputB);
-    return gamepadA >= 0 && gamepadA == gamepadB;
-}
-
-static int32_t Menu_GetPlayerWithStartingInput(int32_t const startingInput, int32_t const playerCount)
-{
-    for (int playerNum = 0; playerNum < playerCount; ++playerNum)
-        if (Menu_SplitScreenInputsOverlap(startingInput, ud.config.SplitScreenPlayerInput[playerNum]))
-            return playerNum;
-
-    return -1;
-}
-
-static int32_t Menu_FindPlayerWithoutInput(int32_t const playerCount)
-{
-    for (int playerNum = 0; playerNum < playerCount; ++playerNum)
-        if (G_NormalizeSplitScreenInput(ud.config.SplitScreenPlayerInput[playerNum]) == SPLITSCREEN_INPUT_NONE)
-            return playerNum;
-
-    return -1;
-}
-
-static void Menu_AssignStartingInputToPlayer(int32_t playerCount)
-{
-    playerCount = clamp<int32_t>(playerCount, 1, MAXSPLITSCREENCONTROLLERS);
-
-    int32_t const gamepadIndex = I_GetMenuAdvanceGamepadIndex();
-    int32_t const startingInput = (unsigned)gamepadIndex < MAXSPLITSCREENGAMEPADS
-        ? SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex
-        : SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
-
-    int32_t const assignedPlayer = Menu_GetPlayerWithStartingInput(startingInput, playerCount);
-    if (assignedPlayer >= 0)
-    {
-        if ((unsigned)gamepadIndex < MAXSPLITSCREENGAMEPADS && assignedPlayer == myconnectindex)
-            joySetPrimaryGamepadIndex(gamepadIndex);
-        return;
-    }
-
-    int32_t targetPlayer = Menu_FindPlayerWithoutInput(playerCount);
-    if (targetPlayer < 0)
+    // In the pause menu of a game for more players it may be anybody.
+    if (startingInput == SPLITSCREEN_INPUT_NONE || (!onePlayer && (g_player[myconnectindex].ps->gm & MODE_GAME)))
         return;
 
-    ud.config.SplitScreenPlayerInput[targetPlayer] = startingInput;
+    // Several players started with the keyboard: player 1 keeps a pad that works.
+    if (gamepadIndex < 0 && !onePlayer && !G_SplitScreenPlayerNeedsInput(myconnectindex))
+        return;
 
-    for (int playerNum = 0; playerNum < MAXSPLITSCREENCONTROLLERS; ++playerNum)
+    if (startingInput != oldInput)
     {
-        if (playerNum == targetPlayer)
-            continue;
+        // Whoever had this pad gets player 1's old one. The keyboard is left for those who find no pad.
+        int32_t const owner = G_GetSavedSplitScreenInputOwner(startingInput);
+        if (owner > 0 && (playerMask & (1u << owner)) && G_GetSplitScreenInputGamepadIndex(oldInput) >= 0)
+            ud.config.SplitScreenPlayerInput[owner] = oldInput;
 
-        if (Menu_SplitScreenInputsOverlap(startingInput, ud.config.SplitScreenPlayerInput[playerNum]))
-            ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_NONE;
+        G_ChooseSplitScreenInput(myconnectindex, startingInput, "started the game");
+        G_RebuildActiveInputs();
     }
 
-    if ((unsigned)gamepadIndex < MAXSPLITSCREENGAMEPADS && targetPlayer == myconnectindex)
+    if (gamepadIndex >= 0)
         joySetPrimaryGamepadIndex(gamepadIndex);
-
-    CONFIG_WriteSetup(0);
 }
 
-static int32_t Menu_GetSavePlayerCountForInputAssignment(savebrief_t const &sv)
+static uint32_t Menu_GetPlayerMask(int32_t const playerCount)
+{
+    return (1u << clamp<int32_t>(playerCount, 1, MAXSPLITSCREENCONTROLLERS)) - 1;
+}
+
+static uint32_t Menu_GetSavePlayerMask(savebrief_t const &sv)
 {
     savehead_t header {};
     if (sv.isValid() && G_LoadSaveHeaderNew(sv.path, &header) == 0 && header.numplayers > 0)
-        return clamp<int32_t>(header.numplayers, 1, MAXSPLITSCREENCONTROLLERS);
+        return Menu_GetPlayerMask(header.numplayers);
 
-    return Menu_GetCurrentLocalPlayerCount();
+    return G_GetActiveSplitScreenPlayerMask();
 }
 
 static int32_t Menu_RelaunchPendingAddonNewGame(int32_t const skillIndex)
@@ -7323,7 +7287,7 @@ static int32_t Menu_RelaunchPendingAddonNewGame(int32_t const skillIndex)
     if (pendingAddon == g_addonNum)
         return 0;
 
-    Menu_AssignStartingInputToPlayer(Menu_GetPendingSimpleGameMode() == MENU_SIMPLE_GAMEMODE_SINGLE ? 1 : Menu_GetPendingLocalPlayerCount());
+    Menu_AssignStartingInputToPlayer(Menu_GetPlayerMask(Menu_GetPendingSimpleGameMode() == MENU_SIMPLE_GAMEMODE_SINGLE ? 1 : Menu_GetPendingLocalPlayerCount()));
 
     char extraArgs[160];
     Bsnprintf(extraArgs, sizeof(extraArgs), "-splitscreennewgame %d %d %d %d %d %d",
@@ -7357,7 +7321,7 @@ static void Menu_StartConfiguredGame(int32_t const skillIndex, int32_t const ski
     ud.m_respawn_monsters = (skillIndex == 3);
     ud.m_monsters_off = ud.monsters_off = 0;
     ud.multimode = Menu_GetCurrentLocalPlayerCount();
-    Menu_AssignStartingInputToPlayer(Menu_GetCurrentLocalPlayerCount());
+    Menu_AssignStartingInputToPlayer(G_GetActiveSplitScreenPlayerMask());
     M_ResetReplayCampaignProgress();
     G_NewGame_EnterLevel();
 }
@@ -7386,7 +7350,7 @@ static void Menu_StartReplayLevel(void)
     ud.m_ffire = ud.ffire;
     ud.m_weaponsharing = ud.weaponsharing;
 
-    Menu_AssignStartingInputToPlayer(Menu_GetCurrentLocalPlayerCount());
+    Menu_AssignStartingInputToPlayer(G_GetActiveSplitScreenPlayerMask());
     Menu_Change(MENU_CLOSE);
     G_NewGame_EnterLevel();
 }
@@ -8443,7 +8407,7 @@ static void Menu_Verify(int32_t input)
                 g_quickload = &g_lastusersave;
             }
 
-            Menu_AssignStartingInputToPlayer(Menu_GetSavePlayerCountForInputAssignment(sv));
+            Menu_AssignStartingInputToPlayer(Menu_GetSavePlayerMask(sv));
 
             KB_FlushKeyboardQueue();
             KB_ClearKeysDown();
@@ -12260,6 +12224,10 @@ void M_DisplayMenus(void)
         walock[TILE_LOADSHOT] = CACHE1D_FREE;
         return;
     }
+
+    // In a game the frame did it already.
+    if ((g_player[myconnectindex].ps->gm & MODE_GAME) == 0)
+        I_PollInputDevices();
 
     if (!Menu_IsTextInput(m_currentMenu) && KB_KeyPressed(sc_Q))
         Menu_AnimateChange(MENU_QUIT, MA_Advance);
