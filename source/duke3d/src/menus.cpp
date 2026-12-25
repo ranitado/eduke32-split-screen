@@ -627,20 +627,17 @@ static MenuEntry_t ME_GAMESETUP_ALWAYS_RUN = MAKE_MENUENTRY( "Always run:", &MF_
 MAKE_MENU_TOP_ENTRYLINK( "Player Input", MEF_BigOptionsRt, CONTROLS_ASSIGNINPUT, MENU_ASSIGNINPUT );
 
 static char const * const MEOSN_ASSIGNINPUT_PAD[] = { "Pad 1", "Pad 2", "Pad 3", "Pad 4", "Pad 5" };
-static char const *MEOSN_ASSIGNINPUT_PLAYER1_INPUT[MAXSPLITSCREENGAMEPADS + 2];
-static int32_t MEOSV_ASSIGNINPUT_PLAYER1_INPUT[MAXSPLITSCREENGAMEPADS + 2];
-static char const *MEOSN_ASSIGNINPUT_OTHER_INPUT[MAXSPLITSCREENGAMEPADS + 2];
-static int32_t MEOSV_ASSIGNINPUT_OTHER_INPUT[MAXSPLITSCREENGAMEPADS + 2];
-static MenuOptionSet_t MEOS_ASSIGNINPUT_PLAYER1_INPUT = MAKE_MENUOPTIONSETDYN( MEOSN_ASSIGNINPUT_PLAYER1_INPUT, MEOSV_ASSIGNINPUT_PLAYER1_INPUT, 1, 0x2 );
-static MenuOptionSet_t MEOS_ASSIGNINPUT_OTHER_INPUT = MAKE_MENUOPTIONSETDYN( MEOSN_ASSIGNINPUT_OTHER_INPUT, MEOSV_ASSIGNINPUT_OTHER_INPUT, 1, 0x2 );
+static char const *MEOSN_ASSIGNINPUT_INPUT[MAXSPLITSCREENGAMEPADS + 2];
+static int32_t MEOSV_ASSIGNINPUT_INPUT[MAXSPLITSCREENGAMEPADS + 2];
+static MenuOptionSet_t MEOS_ASSIGNINPUT_INPUT = MAKE_MENUOPTIONSETDYN( MEOSN_ASSIGNINPUT_INPUT, MEOSV_ASSIGNINPUT_INPUT, 1, 0x2 );
 
-static MenuOption_t MEO_ASSIGNINPUT_PLAYER1 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_PLAYER1_INPUT, &ud.config.SplitScreenPlayerInput[0] );
+static MenuOption_t MEO_ASSIGNINPUT_PLAYER1 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_INPUT, &ud.config.SplitScreenPlayerInput[0] );
 static MenuEntry_t ME_ASSIGNINPUT_PLAYER1 = MAKE_MENUENTRY( "Player 1:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_ASSIGNINPUT_PLAYER1, Option );
-static MenuOption_t MEO_ASSIGNINPUT_PLAYER2 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_OTHER_INPUT, &ud.config.SplitScreenPlayerInput[1] );
+static MenuOption_t MEO_ASSIGNINPUT_PLAYER2 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_INPUT, &ud.config.SplitScreenPlayerInput[1] );
 static MenuEntry_t ME_ASSIGNINPUT_PLAYER2 = MAKE_MENUENTRY( "Player 2:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_ASSIGNINPUT_PLAYER2, Option );
-static MenuOption_t MEO_ASSIGNINPUT_PLAYER3 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_OTHER_INPUT, &ud.config.SplitScreenPlayerInput[2] );
+static MenuOption_t MEO_ASSIGNINPUT_PLAYER3 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_INPUT, &ud.config.SplitScreenPlayerInput[2] );
 static MenuEntry_t ME_ASSIGNINPUT_PLAYER3 = MAKE_MENUENTRY( "Player 3:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_ASSIGNINPUT_PLAYER3, Option );
-static MenuOption_t MEO_ASSIGNINPUT_PLAYER4 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_OTHER_INPUT, &ud.config.SplitScreenPlayerInput[3] );
+static MenuOption_t MEO_ASSIGNINPUT_PLAYER4 = MAKE_MENUOPTION( &MF_Redfont, &MEOS_ASSIGNINPUT_INPUT, &ud.config.SplitScreenPlayerInput[3] );
 static MenuEntry_t ME_ASSIGNINPUT_PLAYER4 = MAKE_MENUENTRY( "Player 4:", &MF_Redfont, &MEF_BigOptionsRt, &MEO_ASSIGNINPUT_PLAYER4, Option );
 static char ME_ASSIGNINPUT_PLAYER_CONNECTION_NAME[MAXSPLITSCREENCONTROLLERS - 1][32];
 static MenuLink_t MEO_ASSIGNINPUT_PLAYER2_CONNECTION = { MENU_NULL, MA_None, };
@@ -713,67 +710,58 @@ static void Menu_PopulateAssignInputOptions(void)
 {
     int optionCount = 0;
 
-    MEOSN_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = "KB/Mouse";
-    MEOSV_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
-    ++optionCount;
+    // On a console only once somebody has used a keyboard.
+    if (I_KeyboardIsReal() || G_GetSavedSplitScreenInputOwner(SPLITSCREEN_INPUT_KEYBOARD_MOUSE) >= 0)
+    {
+        MEOSN_ASSIGNINPUT_INPUT[optionCount] = "KB/Mouse";
+        MEOSV_ASSIGNINPUT_INPUT[optionCount++] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+    }
 
     for (int gamepadIndex = 0; gamepadIndex < MAXSPLITSCREENGAMEPADS; ++gamepadIndex)
     {
-        MEOSN_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = MEOSN_ASSIGNINPUT_PAD[gamepadIndex];
-        MEOSV_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-        ++optionCount;
+        MEOSN_ASSIGNINPUT_INPUT[optionCount] = MEOSN_ASSIGNINPUT_PAD[gamepadIndex];
+        MEOSV_ASSIGNINPUT_INPUT[optionCount++] = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
     }
 
-    MEOSN_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = "None";
-    MEOSV_ASSIGNINPUT_PLAYER1_INPUT[optionCount] = SPLITSCREEN_INPUT_NONE;
-    ++optionCount;
+    MEOSN_ASSIGNINPUT_INPUT[optionCount] = "Auto";
+    MEOSV_ASSIGNINPUT_INPUT[optionCount++] = SPLITSCREEN_INPUT_NONE;
 
-    MEOS_ASSIGNINPUT_PLAYER1_INPUT.numOptions = optionCount;
-
-    optionCount = 0;
-    MEOSN_ASSIGNINPUT_OTHER_INPUT[optionCount] = "KB/Mouse";
-    MEOSV_ASSIGNINPUT_OTHER_INPUT[optionCount] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
-    ++optionCount;
-
-    for (int gamepadIndex = 0; gamepadIndex < MAXSPLITSCREENGAMEPADS; ++gamepadIndex)
-    {
-        MEOSN_ASSIGNINPUT_OTHER_INPUT[optionCount] = MEOSN_ASSIGNINPUT_PAD[gamepadIndex];
-        MEOSV_ASSIGNINPUT_OTHER_INPUT[optionCount] = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
-        ++optionCount;
-    }
-
-    MEOSN_ASSIGNINPUT_OTHER_INPUT[optionCount] = "None";
-    MEOSV_ASSIGNINPUT_OTHER_INPUT[optionCount] = SPLITSCREEN_INPUT_NONE;
-    ++optionCount;
-
-    MEOS_ASSIGNINPUT_OTHER_INPUT.numOptions = optionCount;
+    MEOS_ASSIGNINPUT_INPUT.numOptions = optionCount;
 
     for (int playerNum = 0; playerNum < MAXSPLITSCREENCONTROLLERS; ++playerNum)
     {
         ud.config.SplitScreenPlayerInput[playerNum] = Menu_NormalizeAssignInputForMenu(playerNum, ud.config.SplitScreenPlayerInput[playerNum]);
 
-        MenuOptionSet_t const * const options = playerNum == 0 ? &MEOS_ASSIGNINPUT_PLAYER1_INPUT : &MEOS_ASSIGNINPUT_OTHER_INPUT;
-        if (!Menu_AssignInputOptionSetHasValue(options, ud.config.SplitScreenPlayerInput[playerNum]))
-        {
-            if (playerNum == 0)
-                ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
-            else
-                ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_NONE;
-        }
+        if (!Menu_AssignInputOptionSetHasValue(&MEOS_ASSIGNINPUT_INPUT, ud.config.SplitScreenPlayerInput[playerNum]))
+            ud.config.SplitScreenPlayerInput[playerNum] = SPLITSCREEN_INPUT_NONE;
     }
 
     ud.config.SplitScreenSeparateKeyboardMouse = 0;
     Menu_UpdateAssignInputConnectionEntries();
 }
 
-static int32_t Menu_IsAssignInputDisconnected(int32_t const input)
+static int32_t Menu_GetAssignInputPlayer(MenuEntry_t const * const entry)
 {
-    int32_t const gamepadIndex = G_GetSplitScreenInputGamepadIndex(input);
-    if (gamepadIndex < 0)
+    if (entry == &ME_ASSIGNINPUT_PLAYER1) return 0;
+    if (entry == &ME_ASSIGNINPUT_PLAYER2) return 1;
+    if (entry == &ME_ASSIGNINPUT_PLAYER3) return 2;
+    if (entry == &ME_ASSIGNINPUT_PLAYER4) return 3;
+    return -1;
+}
+
+// A pad that is off, or what an earlier player has: this player gets a free one, as with Auto.
+static int32_t Menu_IsAssignInputUnavailable(int32_t const playerNum, int32_t const input)
+{
+    if (input == SPLITSCREEN_INPUT_NONE)
         return 0;
 
-    if (gamepadIndex >= joyGetConnectedGamepadCount())
+    int32_t const owner = G_GetSavedSplitScreenInputOwner(input);
+    if (owner >= 0 && owner < playerNum)
         return 1;
+
+    int32_t const gamepadIndex = G_GetSplitScreenInputGamepadIndex(input);
+    if (gamepadIndex < 0)
+        return !I_KeyboardIsReal();
 
     gamepadstate_t state {};
     return joyGetGamepadState(gamepadIndex, &state) != 0 || !state.connected;
@@ -7958,25 +7946,10 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
     int domodechange = 0;
 #endif
 
-    auto getAssignInputPlayer = [](MenuEntry_t const * const assignEntry) -> int
+    if (Menu_GetAssignInputPlayer(entry) >= 0)
     {
-        if (assignEntry == &ME_ASSIGNINPUT_PLAYER1) return 0;
-        if (assignEntry == &ME_ASSIGNINPUT_PLAYER2) return 1;
-        if (assignEntry == &ME_ASSIGNINPUT_PLAYER3) return 2;
-        if (assignEntry == &ME_ASSIGNINPUT_PLAYER4) return 3;
-        return -1;
-    };
-
-    int const assignInputPlayer = getAssignInputPlayer(entry);
-    if (assignInputPlayer >= 0)
-    {
-        for (int playerNum = 0; playerNum < MAXSPLITSCREENCONTROLLERS; ++playerNum)
-            ud.config.SplitScreenPlayerInput[playerNum] = Menu_NormalizeAssignInputForMenu(playerNum, ud.config.SplitScreenPlayerInput[playerNum]);
-
-        ud.config.SplitScreenSeparateKeyboardMouse = 0;
-
-        Menu_PopulateAssignInputOptions();
-        CONFIG_WriteSetup(0);
+        G_RebuildActiveInputs();
+        CONFIG_WriteSplitScreenInputs();
         return;
     }
 
@@ -9942,9 +9915,9 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, MenuEntry_t *current
                         const int32_t optiontexty = origin.y + y_upper + y - menu->scrollPos;
 
                         uint8_t optionStatus = status;
-                        if ((entry == &ME_ASSIGNINPUT_PLAYER1 || entry == &ME_ASSIGNINPUT_PLAYER2 || entry == &ME_ASSIGNINPUT_PLAYER3 || entry == &ME_ASSIGNINPUT_PLAYER4)
-                            && currentOption >= 0 && currentOption < object->options->numOptions
-                            && Menu_IsAssignInputDisconnected(object->options->optionValues[currentOption]))
+                        int32_t const assignInputPlayer = Menu_GetAssignInputPlayer(entry);
+                        if (assignInputPlayer >= 0 && currentOption >= 0 && currentOption < object->options->numOptions
+                            && Menu_IsAssignInputUnavailable(assignInputPlayer, object->options->optionValues[currentOption]))
                             optionStatus |= MT_Disabled;
 
                         const vec2_t optiontextsize = Menu_Text(optiontextx, optiontexty + ((height>>17)<<16), object->font,
@@ -10971,8 +10944,11 @@ static void Menu_RunInput_EntryLink_Activate(MenuEntry_t *entry)
     int32_t const assignInputConnectionPlayer = Menu_GetAssignInputConnectionPlayer(entry);
     if (assignInputConnectionPlayer > 0)
     {
-        if (!Menu_IsAssignInputConnectionEditable())
+        // A second press right after the first must not undo it.
+        static uint32_t changeClock;
+        if (!Menu_IsAssignInputConnectionEditable() || (changeClock != 0 && timerGetTicks() - changeClock < 700))
             return;
+        changeClock = timerGetTicks();
 
         if (G_IsSplitScreenPlayerActive(assignInputConnectionPlayer))
             G_DisconnectSplitScreenPlayer(assignInputConnectionPlayer);
@@ -10980,7 +10956,6 @@ static void Menu_RunInput_EntryLink_Activate(MenuEntry_t *entry)
             G_AddSplitScreenPlayer(assignInputConnectionPlayer);
 
         Menu_PopulateAssignInputOptions();
-        CONFIG_WriteSetup(0);
         Menu_RunInput_Menu_MovementVerify(&M_ASSIGNINPUT);
         return;
     }
