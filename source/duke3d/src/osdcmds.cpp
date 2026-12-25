@@ -143,7 +143,8 @@ static int osdcmd_changelevel(osdcmdptr_t parm)
         ud.m_respawn_items     = 0;
         ud.m_respawn_inventory = 0;
 
-        ud.multimode           = 1;
+        if (!G_HaveSplitScreen())
+            ud.multimode       = 1;
 
         G_NewGame_EnterLevel();
     }
@@ -288,7 +289,9 @@ static int osdcmd_map(osdcmdptr_t parm)
     ud.m_respawn_items = 0;
     ud.m_respawn_inventory = 0;
 
-    ud.multimode = 1;
+    // (in split-screen all the players go on playing)
+    if (!G_HaveSplitScreen())
+        ud.multimode = 1;
 
     if (g_player[myconnectindex].ps->gm & MODE_GAME)
         g_player[myconnectindex].ps->gm = MODE_RESTART|MODE_NEWGAME;
