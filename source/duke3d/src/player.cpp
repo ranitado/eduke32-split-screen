@@ -4473,23 +4473,26 @@ void P_FragPlayer(int playerNum)
         }
         else
         {
+            char nameBuffer[MAXPLAYERNAME];
+            char const * const playerName = P_GetPlayerDisplayName(playerNum, nameBuffer, sizeof(nameBuffer));
+
             if (actor[pPlayer->i].htpicnum != APLAYERTOP)
             {
                 pPlayer->fraggedself++;
                 if ((unsigned)pPlayer->wackedbyactor < MAXSPRITES && A_CheckEnemyTile(sprite[pPlayer->wackedbyactor].picnum))
                     Bsprintf(tempbuf, apStrings[OBITQUOTEINDEX + (krand() % g_numObituaries)], "A monster",
-                             &g_player[playerNum].user_name[0]);
+                             playerName);
                 else if (actor[pPlayer->i].htpicnum == NUKEBUTTON)
-                    Bsprintf(tempbuf, "^02%s^02 tried to leave", &g_player[playerNum].user_name[0]);
+                    Bsprintf(tempbuf, "^02%s^02 tried to leave", playerName);
                 else
                 {
                     // random suicide death string
                     Bsprintf(tempbuf, apStrings[SUICIDEQUOTEINDEX + (krand() % g_numSelfObituaries)],
-                             &g_player[playerNum].user_name[0]);
+                             playerName);
                 }
             }
             else
-                Bsprintf(tempbuf, "^02%s^02 switched to team %d", &g_player[playerNum].user_name[0], pPlayer->team + 1);
+                Bsprintf(tempbuf, "^02%s^02 switched to team %d", playerName, pPlayer->team + 1);
 
             if (ud.obituaries)
                 G_AddUserQuote(tempbuf);
