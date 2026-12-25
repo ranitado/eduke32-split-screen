@@ -56,12 +56,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 EDUKE32_NORETURN void app_exit(int returnCode);
 
-#define SPLITSCREEN_MOD_VERSION "v0.7"
-// Raise by one for every published Windows build, also when only the files of an existing
-// release are replaced, and put the same number in the GitHub release title as "(build N)".
-// The update check offers a release of the same version when its build number is higher.
-#define SPLITSCREEN_MOD_BUILD 5
-
 #ifndef __ANDROID__
 droidinput_t droidinput;
 #endif
