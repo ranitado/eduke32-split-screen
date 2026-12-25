@@ -2855,7 +2855,7 @@ static int32_t Menu_ShouldSkipUpdateEntry(char const * const rel)
 
     return Menu_UpdatePathHasSuffix(rel, ".grp") || Menu_UpdatePathHasSuffix(rel, ".cfg") ||
            Menu_UpdatePathHasSuffix(rel, ".esv") || Menu_UpdatePathHasSuffix(rel, ".esv.addon") || Menu_UpdatePathHasSuffix(rel, ".esv.details") ||
-           Menu_UpdatePathHasSuffix(rel, ".esv.progress") ||
+           Menu_UpdatePathHasSuffix(rel, ".esv.progress") || Menu_UpdatePathHasSuffix(rel, ".esv.pickups") ||
            Menu_UpdatePathHasSuffix(rel, ".sav") || Menu_UpdatePathHasSuffix(rel, ".log");
 }
 
@@ -7402,6 +7402,19 @@ void Menu_ResumeNewGameAfterAddonRelaunch(int32_t const gameMode, int32_t const 
     }
 }
 
+// The add-on asked for in the command line is not there: tell the player which file is missing.
+void Menu_ShowMissingAddon(int32_t const addonNum)
+{
+    for (int32_t i = 0; i < MENU_ADDON_EPISODE_COUNT; ++i)
+        if (Menu_AddonEpisodes[i].addonNum == addonNum)
+        {
+            g_addonEpisodeAvailable[i] = 0;
+            Menu_SetAddonEpisodeMessage(i);
+            Menu_Open(myconnectindex);
+            Menu_Change(MENU_ADDONMESSAGE);
+        }
+}
+
 void M_UpdateDeveloperModeToggle(void)
 {
     uint32_t const developerModeButtons = (1u << CONTROLLER_BUTTON_LEFTSTICK) | (1u << CONTROLLER_BUTTON_RIGHTSTICK);
@@ -9534,7 +9547,7 @@ static void Menu_ChangingTo(Menu_t * m)
         break;
 
     case MENU_ADDONMESSAGE:
-        m->parentID = g_previousMenu == MENU_EXTRACONTENT ? MENU_EXTRACONTENT : MENU_EPISODE;
+        m->parentID = g_previousMenu == MENU_EXTRACONTENT || g_previousMenu == MENU_MAIN ? g_previousMenu : MENU_EPISODE;
         ((MenuMessage_t *)m->object)->linkID = m->parentID;
         g_addonMessageWaitForInputRelease = 1;
         I_ClearAllInput();

@@ -205,6 +205,12 @@ void G_ResetLocalPerPlayerPickups(void)
     Bmemset(g_localPerPlayerPickupMask, 0, sizeof(g_localPerPlayerPickupMask));
 }
 
+void G_ResetLocalPickupsOfPlayer(int32_t playerNum)
+{
+    if ((unsigned) playerNum < MAXPLAYERS)
+        Bmemset(g_localPerPlayerPickupMask[playerNum], 0, sizeof(g_localPerPlayerPickupMask[playerNum]));
+}
+
 int32_t G_AreLocalPerPlayerPickupsComplete(int32_t spriteNum)
 {
     if (!G_LocalPerPlayerPickupsEnabled())
@@ -5613,7 +5619,9 @@ FAKE_F3:
     if (BUTTON(gamefunc_AutoRun))
     {
         CONTROL_ClearButton(gamefunc_AutoRun);
-        ud.auto_run = 1;
+        ud.auto_run = !G_GetLocalPlayerAlwaysRunSetting(myconnectindex);
+        ud.config.SplitScreenPlayerAlwaysRun[G_GetSplitScreenPlayerConfigIndex(myconnectindex)] = ud.auto_run;
+        P_DoQuote(QUOTE_RUN_MODE_OFF + ud.auto_run, &myplayer);
     }
 
     if (BUTTON(gamefunc_Map))
@@ -6881,7 +6889,8 @@ static int G_EndOfLevel(void)
             {
                 if (wasEndOfGame && G_HaveSplitScreen())
                 {
-                    if (!G_AdvanceToNextEpisodeFirstLevel())
+                    // (an add-on is a single campaign: the episodes after its own are the main game's)
+                    if (g_addonNum != ADDON_NONE || !G_AdvanceToNextEpisodeFirstLevel())
                     {
                         p.gm = 0;
                         Menu_Open(myconnectindex);
@@ -7641,7 +7650,14 @@ MAIN_LOOP_RESTART:
 
     Menu_Change(MENU_MAIN);
 
-    if (g_splitScreenResumeLoadPath[0] != '\0')
+    if (g_missingAddonNum != ADDON_NONE && ud.warp_on == 0)
+    {
+        Menu_ShowMissingAddon(g_missingAddonNum);
+        g_missingAddonNum = ADDON_NONE;
+        g_splitScreenResumeNewGame = 0;
+        g_splitScreenResumeLoadPath[0] = '\0';
+    }
+    else if (g_splitScreenResumeLoadPath[0] != '\0')
     {
         savebrief_t sv;
         Bstrncpyz(sv.path, g_splitScreenResumeLoadPath, sizeof(sv.path));

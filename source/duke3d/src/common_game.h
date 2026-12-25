@@ -46,6 +46,7 @@ extern struct grpfile_t const *g_selectedGrp;
 
 extern int32_t g_gameType;
 extern int     g_addonNum;
+extern int     g_missingAddonNum;  // the add-on asked for at start when its files are not there
 
 #define DUKE                (g_gameType & GAMEFLAG_DUKE)
 #define NAM                 (g_gameType & GAMEFLAG_NAM)

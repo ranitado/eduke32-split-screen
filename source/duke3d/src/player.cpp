@@ -259,6 +259,17 @@ void P_AddKills(DukePlayer_t * const pPlayer, uint16_t kills)
     pPlayer->actors_killed += kills;
 }
 
+// Split-screen: a kill counts for the player who did it, not for the one nearest to the enemy.
+DukePlayer_t *P_GetKiller(int const spriteNum, DukePlayer_t * const pNearest)
+{
+    int const killer = actor[spriteNum].htowner;
+
+    if (G_HaveSplitScreen() && (unsigned)killer < MAXSPRITES && sprite[killer].picnum == APLAYER)
+        return g_player[P_Get(killer)].ps;
+
+    return pNearest;
+}
+
 void P_UpdateScreenPal(DukePlayer_t * const pPlayer)
 {
     int       inWater       = 0;
@@ -4453,17 +4464,18 @@ void P_FragPlayer(int playerNum)
                 g_player[playerNum].frags[playerNum]++;  // deaths
             }
 
-            if (playerNum == screenpeek)
+            if (playerNum == screenpeek || G_HaveSplitScreen())
             {
                 char killerName[MAXPLAYERNAME];
                 Bsprintf(apStrings[QUOTE_RESERVED], "Killed by %s", P_GetPlayerDisplayName(pPlayer->frag_ps, killerName, sizeof(killerName)));
-                P_DoQuote(QUOTE_RESERVED, pPlayer);
+                P_DoKillQuote(QUOTE_RESERVED, playerNum);
             }
-            else
+
+            if (playerNum != screenpeek || G_HaveSplitScreen())
             {
                 char victimName[MAXPLAYERNAME];
                 Bsprintf(apStrings[QUOTE_RESERVED2], "Killed %s", P_GetPlayerDisplayName(playerNum, victimName, sizeof(victimName)));
-                P_DoQuote(QUOTE_RESERVED2, g_player[pPlayer->frag_ps].ps);
+                P_DoKillQuote(QUOTE_RESERVED2, pPlayer->frag_ps);
             }
 
             if (ud.obituaries)
@@ -4480,23 +4492,26 @@ void P_FragPlayer(int playerNum)
         }
         else
         {
+            char nameBuffer[MAXPLAYERNAME];
+            char const * const playerName = P_GetPlayerDisplayName(playerNum, nameBuffer, sizeof(nameBuffer));
+
             if (actor[pPlayer->i].htpicnum != APLAYERTOP)
             {
                 pPlayer->fraggedself++;
                 if ((unsigned)pPlayer->wackedbyactor < MAXSPRITES && A_CheckEnemyTile(sprite[pPlayer->wackedbyactor].picnum))
                     Bsprintf(tempbuf, apStrings[OBITQUOTEINDEX + (krand() % g_numObituaries)], "A monster",
-                             &g_player[playerNum].user_name[0]);
+                             playerName);
                 else if (actor[pPlayer->i].htpicnum == NUKEBUTTON)
-                    Bsprintf(tempbuf, "^02%s^02 tried to leave", &g_player[playerNum].user_name[0]);
+                    Bsprintf(tempbuf, "^02%s^02 tried to leave", playerName);
                 else
                 {
                     // random suicide death string
                     Bsprintf(tempbuf, apStrings[SUICIDEQUOTEINDEX + (krand() % g_numSelfObituaries)],
-                             &g_player[playerNum].user_name[0]);
+                             playerName);
                 }
             }
             else
-                Bsprintf(tempbuf, "^02%s^02 switched to team %d", &g_player[playerNum].user_name[0], pPlayer->team + 1);
+                Bsprintf(tempbuf, "^02%s^02 switched to team %d", playerName, pPlayer->team + 1);
 
             if (ud.obituaries)
                 G_AddUserQuote(tempbuf);
@@ -5820,7 +5835,9 @@ void P_ProcessInput(int playerNum)
                 // why does this even exist?
                 if (klabs(Zdiff) < pPlayer->floorzcutoff)
                     Zdiff = 0;
-                else if (!playerShrunk)
+                // Duke Match: a shrunk player stays at the floor as in the original, so that he can be stomped on
+                // (otherwise he sinks further below it with every tic, out of everybody's reach).
+                else if (!playerShrunk || ((g_netServer || ud.multimode > 1) && !GTFLAGS(GAMETYPE_PLAYERSFRIENDLY)))
                     pPlayer->pos.z += Zdiff;
 
                 pPlayer->vel.z -= pPlayer->floorzrebound;
@@ -6277,7 +6294,9 @@ RECHECK:
         {
             pPlayer->knee_incs      = 0;
             pPlayer->holster_weapon = 0;
-            pPlayer->weapon_pos     = klabs(pPlayer->weapon_pos);
+            // A weapon change that started during the stomp keeps going down: only WEAPON_POS_LOWER clears last_weapon.
+            if (pPlayer->last_weapon < 0)
+                pPlayer->weapon_pos = klabs(pPlayer->weapon_pos);
 
             if (pPlayer->actorsqu >= 0 && sprite[pPlayer->actorsqu].statnum != MAXSTATUS &&
                 dist(&sprite[pPlayer->i], &sprite[pPlayer->actorsqu]) < 1400)

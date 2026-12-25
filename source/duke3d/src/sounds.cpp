@@ -888,7 +888,20 @@ static int S_PlaySoundResolved(int sndnum, int16_t const owner = -1)
     if ((!(ud.config.VoiceToggle & 1) && (snd->flags & SF_TALK)) || ((snd->flags & SF_ADULT) && ud.lockout))
         return -1;
 
-    int const pitch = S_GetPitch(sndnum);
+    int pitch = S_GetPitch(sndnum);
+
+    if (owner >= 0)  // a split-screen player's own sound: pitch and restart as in S_PlaySound3D()
+    {
+        auto const &p = *g_player[P_Get(owner)].ps;
+
+        pitch += p.sound_pitch;
+
+        if (p.cursectnum > -1 && sector[p.cursectnum].lotag == ST_2_UNDERWATER && (snd->flags & SF_TALK) == 0)
+            pitch = -768;
+
+        if (snd->playing)
+            S_StopEnvSound(sndnum, owner);
+    }
 
     if (++snd->lock < CACHE1D_LOCKED)
         snd->lock = CACHE1D_LOCKED;

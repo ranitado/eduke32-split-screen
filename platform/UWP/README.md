@@ -48,10 +48,12 @@ the Duke Nukem 64 (Rednukem) split-screen port.
 | `DUKE3D.GRP` (and any add-on GRPs) | a `DukeSplitScreen` folder on a USB drive, **or** `LocalState` |
 
 A UWP app's ordinary file calls can't reach USB drives (`broadFileSystemAccess` only
-covers the WinRT storage APIs and the `*FromApp` Win32 calls). So at startup every file
+covers the WinRT storage APIs and the `*FromApp` Win32 calls). So at startup the game data
 directly inside `DukeSplitScreen` on drives `D:` to `H:` (`E:\DukeSplitScreen\` for the
 first USB drive) is copied into `LocalState` with `CopyFileFromAppW`, unless a copy of the
-same size is already there. The log lists what was copied.
+same size is already there. The log lists what was copied. Settings (`.cfg`) and saves are
+copied only when the console has none, and files that come with the app are never copied, so
+the folder can be a copy of a whole PC game folder.
 
 ## Building
 

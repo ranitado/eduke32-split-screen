@@ -404,6 +404,7 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
     g_playerAutomapMode[playerNum] = 0;
     g_player[playerNum].ps->actors_killed = 0;
     g_player[playerNum].ps->secret_rooms = 0;
+    G_ResetLocalPickupsOfPlayer(playerNum);
     g_player[playerNum].ps->oq16horiz = g_player[playerNum].ps->q16horiz;
     g_player[playerNum].ps->return_to_center = 0;
     g_player[playerNum].ps->gm = MODE_GAME;
@@ -698,6 +699,14 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
     {
         pPrimary->got_access |= pDisconnected->got_access;
         pDisconnected->got_access = 0;
+
+        // The level still ends when the player who triggered its end leaves during the countdown.
+        if (pDisconnected->timebeforeexit > 1 && pPrimary->timebeforeexit == 0)
+        {
+            pPrimary->timebeforeexit  = pDisconnected->timebeforeexit;
+            pPrimary->customexitsound = pDisconnected->customexitsound;
+        }
+        pDisconnected->timebeforeexit = 0;
     }
 
     for (int i = viewIndex; i + 1 < g_splitScreenActivePlayerCount; ++i)

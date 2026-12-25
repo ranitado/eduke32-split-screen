@@ -101,8 +101,7 @@ void G_ReadSplitScreenRelaunchState(void)
         if (newGameFields >= 3)
         {
             g_addonNum = (addonNum > ADDON_NONE && addonNum < NUMADDONS) ? addonNum : ADDON_NONE;
-            if (g_addonNum > ADDON_NONE)
-                g_noSetup = 1;
+            g_noSetup = 1;
             g_splitScreenResumeNewGame = 1;
             g_splitScreenResumeGameMode = gameMode;
             g_splitScreenResumePlayerCount = playerCount;
@@ -117,8 +116,7 @@ void G_ReadSplitScreenRelaunchState(void)
                  || (separateKeyboardMouse = -1, Bsscanf(line, "load %d %[^\r\n]", &addonNum, path) == 2))
         {
             g_addonNum = (addonNum > ADDON_NONE && addonNum < NUMADDONS) ? addonNum : ADDON_NONE;
-            if (g_addonNum > ADDON_NONE)
-                g_noSetup = 1;
+            g_noSetup = 1;
             g_splitScreenResumeNewGame = 0;
             g_splitScreenResumeSeparateKeyboardMouse = separateKeyboardMouse >= 0 ? (separateKeyboardMouse != 0) : -1;
             Bstrncpyz(g_splitScreenResumeLoadPath, path, sizeof(g_splitScreenResumeLoadPath));

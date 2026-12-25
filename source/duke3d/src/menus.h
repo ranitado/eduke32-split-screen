@@ -511,6 +511,7 @@ void Menu_Open(uint8_t playerID);
 void Menu_Close(uint8_t playerID);
 void Menu_OpenSetupAfterGame(MenuID_t menuID);
 void Menu_GetPauseModeLabel(char *line1, char *line2, int32_t size);
+void Menu_ShowMissingAddon(int32_t addonNum);
 void Menu_ResumeNewGameAfterAddonRelaunch(int32_t gameMode, int32_t playerCount, int32_t volumeNum, int32_t levelNum, int32_t skillNum);
 #if defined(_WIN32) && !defined(EDUKE32_UWP) && defined(SPLITSCREEN_MOD_HACKS)
 int32_t Menu_RunSplitScreenUpdaterMode(int argc, char const* const* argv);

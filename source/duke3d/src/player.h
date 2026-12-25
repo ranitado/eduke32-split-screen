@@ -388,6 +388,7 @@ static inline void P_PalFrom(DukePlayer_t *pPlayer, uint8_t f, uint8_t r, uint8_
 }
 
 void    P_AddKills(DukePlayer_t * pPlayer, uint16_t kills);
+DukePlayer_t *P_GetKiller(int spriteNum, DukePlayer_t * pNearest);
 int32_t A_GetHitscanRange(int spriteNum);
 void    P_GetInput(int playerNum);
 void P_UpdateAngles(int const playerNum, input_t &input);
