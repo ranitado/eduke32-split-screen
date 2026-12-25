@@ -44,6 +44,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "joystick.h"
 #include "splitscreen.h"
 
+#ifdef EDUKE32_UWP
+# include "sdl_inc.h"
+#endif
+
 // Desktop Windows only: the online updater, relaunching the exe and the WinMM MIDI
 // device. None of these exist in the UWP (Xbox) build.
 #if defined _WIN32 && !defined EDUKE32_UWP
@@ -117,7 +121,7 @@ static FORCE_INLINE void Menu_StartTextInput()
 {
     KB_FlushKeyboardQueue();
     KB_ClearKeysDown();
-#if defined EDUKE32_TOUCH_DEVICES && defined SDL_MAJOR_VERSION && SDL_MAJOR_VERSION >= 2
+#if (defined EDUKE32_TOUCH_DEVICES || defined EDUKE32_UWP) && defined SDL_MAJOR_VERSION && SDL_MAJOR_VERSION >= 2
 # if defined __ANDROID__
     AndroidShowKeyboard(1);
 # else
@@ -128,7 +132,7 @@ static FORCE_INLINE void Menu_StartTextInput()
 
 static FORCE_INLINE void Menu_StopTextInput()
 {
-#if defined EDUKE32_TOUCH_DEVICES && defined SDL_MAJOR_VERSION && SDL_MAJOR_VERSION >= 2
+#if (defined EDUKE32_TOUCH_DEVICES || defined EDUKE32_UWP) && defined SDL_MAJOR_VERSION && SDL_MAJOR_VERSION >= 2
 # if defined __ANDROID__
     AndroidShowKeyboard(0);
 # else
@@ -11935,8 +11939,12 @@ static void Menu_RunInput(Menu_t *cm)
 
                     if (cm->menuID == MENU_MAIN && (g_player[myconnectindex].ps->gm & MODE_GAME) == 0)
                     {
-                        g_noLogoAnim = 0;
-                        G_DisplayLogo();
+                        // (a pad's B only goes back in menus)
+                        if (CONTROL_LastSeenInput != LastSeenInput::Joystick)
+                        {
+                            g_noLogoAnim = 0;
+                            G_DisplayLogo();
+                        }
                     }
                     else
                     {

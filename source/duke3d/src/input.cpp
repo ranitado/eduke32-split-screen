@@ -34,6 +34,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "splitscreen.h"
 #include "splitscreen_input.h"
 
+#ifdef EDUKE32_UWP
+# include "sdl_inc.h"
+#endif
+
 static uint32_t g_menuGamepadClearButtons = 0;
 static uint32_t g_menuGamepadLastButtons = 0;
 static direction g_menuGamepadClearDirection = dir_None;
@@ -127,6 +131,11 @@ void I_PollInputDevices(void)
     if (resumed || now - g_gamepadUseClock < (I_KeyboardIsReal() ? 100u : 4000u))
         keyPress = 0;
 
+#ifdef EDUKE32_UWP
+    if (SDL_IsTextInputActive())  // the console's own on-screen keyboard
+        keyPress = 0;
+#endif
+
     g_newKeyPress = keyPress;
     if (keyPress != 0)
     {
@@ -162,6 +171,13 @@ static bool I_IsGameMenuOpen(void)
 {
     auto const player = g_player[myconnectindex].ps;
     return player != nullptr && (player->gm & (MODE_GAME | MODE_MENU)) == (MODE_GAME | MODE_MENU);
+}
+
+// The title's menus: there is no game to go back to, so START chooses, like A.
+static bool I_IsTitleMenuOpen(void)
+{
+    auto const player = g_player[myconnectindex].ps;
+    return player != nullptr && (player->gm & (MODE_GAME | MODE_MENU)) == MODE_MENU;
 }
 
 static bool I_MenuAllGamepadsAllowed(void)
@@ -220,7 +236,8 @@ static bool I_IsMenuGamepadAllowed(int const gamepadIndex)
     if (I_IsGameMenuOpen() && I_MenuInputLockActive())
     {
         int32_t const lockedGamepadIndex = G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(g_menuInputLockPlayer));
-        return lockedGamepadIndex >= 0 && lockedGamepadIndex == gamepadIndex;
+        // (opened with the keyboard: only the other players' pads wait)
+        return lockedGamepadIndex >= 0 ? lockedGamepadIndex == gamepadIndex : !I_IsGamepadAssignedToNonPrimaryPlayer(gamepadIndex);
     }
 
     int32_t const assignedGamepadIndex = G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(myconnectindex));
@@ -557,7 +574,13 @@ static UserInput *I_GetUserInput(void)
     // During split-screen play START opens player 1's simplified menu (splitscreen_input.cpp), whose
     // first entry opens this pause menu. Keyboard Escape still opens the pause menu directly.
     uint32_t const escapeButtons = G_SplitScreenStartOpensPlayerMenu() ? buttons & ~(1u << CONTROLLER_BUTTON_START) : buttons;
-    I_ApplyMenuGamepadButtonFilter(info.b_escape, escapeButtons, CONTROLLER_BUTTON_START, preserveClassicEscape);
+    if (I_IsTitleMenuOpen())
+    {
+        info.b_escape = keyboardEscapeActive;
+        I_ApplyMenuGamepadButtonFilter(info.b_advance, buttons, CONTROLLER_BUTTON_START);
+    }
+    else
+        I_ApplyMenuGamepadButtonFilter(info.b_escape, escapeButtons, CONTROLLER_BUTTON_START, preserveClassicEscape);
 
     if (I_ShouldSuppressMenuBackInput())
     {

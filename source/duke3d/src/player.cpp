@@ -63,7 +63,7 @@ static FORCE_INLINE bool G_ShouldPlayPlayerActionSound(int32_t const playerNum)
     return playerNum == screenpeek || G_HaveSplitScreen() || GTFLAGS(GAMETYPE_COOPSOUND);
 }
 
-static char const *P_GetPlayerDisplayName(int32_t const playerNum, char * const buffer, size_t const bufferSize)
+char const *P_GetPlayerDisplayName(int32_t const playerNum, char * const buffer, size_t const bufferSize)
 {
     if ((unsigned)playerNum < MAXPLAYERS && g_player[playerNum].user_name[0] != '\0')
         return &g_player[playerNum].user_name[0];
