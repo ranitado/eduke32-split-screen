@@ -5764,6 +5764,9 @@ breakfor:
                 insptr++;
                 if (vm.pSprite->picnum != APLAYER)
                     vm.pActor->tempang = vm.pSprite->pal;
+                // Survival: a small boss thaws this way, not by "getlastpal" (which gives it 1 health).
+                if (g_survivalMode && vm.pSprite->pal == 1 && vm.pSprite->extra == 0)
+                    vm.pSprite->extra = 1;
                 vm.pSprite->pal = *insptr++;
                 dispatch();
 

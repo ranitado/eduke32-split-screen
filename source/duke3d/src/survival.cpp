@@ -3744,6 +3744,13 @@ static inline int32_t Sv_KindClass(int32_t kind)
     return s_kinds[kind].big ? SV_CLASS_BIG : s_kinds[kind].cls;
 }
 
+// Alive, or frozen (pal 1, no health): the wave waits until somebody shatters it. A small Overlord
+// never thaws, so it keeps its mark.
+static inline int32_t Sv_Stands(spritetype const *const s)
+{
+    return s->extra > 0 || s->pal == 1;
+}
+
 static int32_t Sv_EnemyAlive(SvEnemy_t const &e)
 {
     spritetype const *const s = &sprite[e.sprite];
@@ -3755,8 +3762,7 @@ static int32_t Sv_EnemyAlive(SvEnemy_t const &e)
     // joins the wave, Survival_ReconPilot): it counts until then, so the wave doesn't end before.
     if (e.kind == SVK_RECON)
         return 1;
-    // Frozen enemies (pal 1, no health) still count until somebody shatters them.
-    return s->extra > 0 || s->pal == 1;
+    return Sv_Stands(s);
 }
 
 static int32_t Sv_PendingEnemies(void)
@@ -9171,7 +9177,7 @@ static void Sv_UpdateMarks(void)
             if (m.sprite < 0)
                 continue;
             int32_t const slot = s_enemySlot[m.sprite];
-            if (slot < 0 || s_enemy[slot].spawnTic != m.spawnTic || sprite[m.sprite].extra <= 0 || s_enemy[slot].plainRun[p] >= 2)
+            if (slot < 0 || s_enemy[slot].spawnTic != m.spawnTic || !Sv_Stands(&sprite[m.sprite]) || s_enemy[slot].plainRun[p] >= 2)
                 m.sprite = -1;
         }
 
@@ -9181,7 +9187,7 @@ static void Sv_UpdateMarks(void)
         for (int32_t i = 0; i < s_enemyCount; ++i)
         {
             SvEnemy_t const &e = s_enemy[i];
-            if (sprite[e.sprite].extra <= 0 || e.plainRun[p] > 0 || (e.plainTic[p] > 0 && s_tic - e.plainTic[p] < 3 * SV_TICS / 2))
+            if (!Sv_Stands(&sprite[e.sprite]) || e.plainRun[p] > 0 || (e.plainTic[p] > 0 && s_tic - e.plainTic[p] < 3 * SV_TICS / 2))
                 continue;
             int32_t marked = 0;
             for (int32_t k = 0; k < SV_MAX_MARKS && !marked; ++k)
@@ -9288,7 +9294,7 @@ static void Sv_UpdateEnemyNear(void)
         {
             SvEnemy_t &e = s_enemy[i];
             spritetype const *const s = &sprite[e.sprite];
-            if (s->extra <= 0)
+            if (!Sv_Stands(s))
                 continue;
 
             if (Sv_InPlainView(ps, s, s_classInfo[e.cls].halfH))
@@ -12086,7 +12092,7 @@ int32_t Survival_HudMarkers(int32_t const playerNum, SurvivalMarker_t *const mar
     for (int32_t k = 0; k < SV_MAX_MARKS; ++k)
     {
         SvMark_t const &mark = s_marks[playerNum][k];
-        if (n >= maxMarkers || mark.sprite < 0 || s_enemySlot[mark.sprite] < 0 || sprite[mark.sprite].extra <= 0)
+        if (n >= maxMarkers || mark.sprite < 0 || s_enemySlot[mark.sprite] < 0 || !Sv_Stands(&sprite[mark.sprite]))
             continue;
         spritetype const *const s = &sprite[mark.sprite];
         SurvivalMarker_t &m = markers[n++];
