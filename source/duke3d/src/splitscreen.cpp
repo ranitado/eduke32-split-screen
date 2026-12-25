@@ -352,7 +352,7 @@ static void G_MoveJoinedSplitScreenPlayerToSpawn(int32_t const playerNum)
         int16_t sectNum = pAnchor->cursectnum;
         updatesector(pos.x, pos.y, &sectNum);
         if (sectNum < 0 || !cansee(pAnchor->pos.x, pAnchor->pos.y, pAnchor->pos.z, pAnchor->cursectnum, pos.x, pos.y, pos.z, sectNum)
-            || klabs(getflorzofslope(sectNum, pos.x, pos.y) - getflorzofslope(pAnchor->cursectnum, pAnchor->pos.x, pAnchor->pos.y)) > ZOFFSET6
+            || klabs(getflorzofslope(sectNum, pos.x, pos.y) - getflorzofslope(pAnchor->cursectnum, pAnchor->pos.x, pAnchor->pos.y)) > (16<<8)
             || G_GetNearestPlayerDistance(playerNum, pos) < 768)
             continue;
 
@@ -535,6 +535,12 @@ int32_t G_GetSavedSplitScreenInputOwner(int32_t const input)
             return playerNum;
 
     return -1;
+}
+
+void G_LendKeyboardToPlayer(int32_t const playerNum)
+{
+    if (G_IsSplitScreenPlayerActive(playerNum))
+        G_SetActiveInput(playerNum, SPLITSCREEN_INPUT_KEYBOARD_MOUSE, "pressed a key");
 }
 
 void G_ChooseSplitScreenInput(int32_t const playerNum, int32_t const input, char const *const reason)

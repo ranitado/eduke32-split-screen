@@ -61,5 +61,7 @@ extern int32_t G_SplitScreenPlayerNeedsInput(int32_t playerNum);
 // A player's own choice: nobody else keeps that input, and it is saved.
 extern void G_ChooseSplitScreenInput(int32_t playerNum, int32_t input, char const *reason);
 extern int32_t G_GetSavedSplitScreenInputOwner(int32_t input); // -1: nobody
+// For a player whose pad is off. Not saved.
+extern void G_LendKeyboardToPlayer(int32_t playerNum);
 
 #endif
