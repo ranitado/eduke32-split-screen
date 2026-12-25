@@ -1494,7 +1494,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 #endif
             renderDrawMasks();
 #endif
-            if (g_survivalMode)
+            if (g_survivalMode || Survival_CoopMarks())
                 Survival_ViewDrawn(CAMERA(pos), CAMERA(q16ang), CAMERA(q16horiz), smoothRatio);
         }
 

@@ -892,6 +892,8 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 
     if (g_survivalMode)
         Survival_DrawHud(playerNum, viewport.x, viewport.y, viewport.width, viewport.height);
+    else if (Survival_CoopMarks())
+        Survival_DrawCoopMarks(playerNum, viewport.x, viewport.y, viewport.width, viewport.height);
 
     screenpeek = savedPeek;
 }
