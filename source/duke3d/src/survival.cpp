@@ -400,7 +400,6 @@ static int32_t s_svHops, s_svHopMisses;      // hops up a step too high to walk,
 static int32_t s_svClimbs, s_svClimbMisses;  // climbs up a ledge on an ally, and those that fell short
 static int32_t s_svLost;                     // enemies sealed away from every player
 static int32_t s_wavesCleared;
-static uint32_t s_clearedWaveBits; // which waves were cleared in this game (the map's star needs all ten)
 static int32_t s_lastStatusSecond;
 static int32_t s_endRequested;
 static int32_t s_announcedLastEnemies;
@@ -9708,7 +9707,6 @@ void Survival_OnEnemyShot(int32_t const spriteNum)
 static void Sv_WaveCleared(void)
 {
     ++s_wavesCleared;
-    s_clearedWaveBits |= 1u << (s_wave - 1);
     OSD_Printf("SV: wave %d cleared at %d s (kills %d, stuck events %d) (hops %d, hop misses %d, climbs %d, "
                "climb misses %d, jumps %d, jump misses %d, lost %d)\n", s_wave, s_tic / SV_TICS, s_kills, s_stuckEvents,
                s_svHops, s_svHopMisses, s_svClimbs, s_svClimbMisses, s_jumpCount, s_jumpMisses, s_svLost);
@@ -9733,11 +9731,6 @@ static void Sv_WaveCleared(void)
         s_announcedLastEnemies = 0;
         S_PlaySound(s_soundVictory);
         OSD_Printf("SV: victory after %d s\n", s_tic / SV_TICS);
-        // The map's star for this difficulty (Survival Options), saved now. Only when each of the
-        // ten waves was cleared in this game (not after a later start or an sv_wave skip).
-        if (s_clearedWaveBits == (1u << SURVIVAL_WAVES) - 1)
-        {
-        }
         return;
     }
 
@@ -10117,7 +10110,6 @@ static void Sv_ResetState(void)
     s_svHops = s_svHopMisses = s_svClimbs = s_svClimbMisses = s_svLost = 0;
     s_jumpCount = s_jumpMisses = 0;
     s_wavesCleared = 0;
-    s_clearedWaveBits = 0;
     s_lastStatusSecond = 0;
     s_endRequested = 0;
     s_announcedLastEnemies = 0;
@@ -11387,13 +11379,6 @@ int32_t Survival_ScalePlayerDamage(int32_t const playerNum, int32_t const attack
     return total / 100;
 }
 
-// A_RadiusDamage: an explosive shell's blast on the player who fired it. The blast reaches as far
-// as a pipe bomb's (2500, 7 m) at nearly a rocket's strength (128), and goes off 1 m in front of
-// what the shell hit: a wall 3 m away cost the shooter 96 to 128 before the share, one 7 m away
-// still 32 to 64. Now it reaches them only within 2 m of their body (feet to eyes, so a shot at
-// their feet counts as close), from a quarter of the shell's strength at contact down to nothing
-// at 2 m, before the share. Everyone else still takes the whole blast. -1: not the shooter.
-#define SV_SHELL_SELF_REACH (2 * SV_METER)
 // A_IncurDamage: a player just back in a wave, whom enemies and team mates can't hurt yet. Their
 // hits are dropped whole: no red flash, blood, pain sound or shove that would look like damage.
 int32_t Survival_PlayerProtected(int32_t const playerNum, int32_t const attackerSprite)
