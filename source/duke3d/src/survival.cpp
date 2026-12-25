@@ -3065,17 +3065,19 @@ struct SvFieldPoint_t
 static SvFieldPoint_t const s_emperorFields[] = {
     // Hollywood Holocaust: the street and the cinema's forecourt.
     { 0, 10636, 45996 }, { 0, 9216, 50560 }, { 0, 7539, 41312 }, { 0, 13536, 48256 }, { 0, 7680, 49318 }, { 0, 1696, 45363 }, { 0, 17800, 62700 },
+    { 0, 7850, 47957 },
     // Red Light District: the building site and its pavements.
     { 1, 7577, 31488 }, { 1, 7424, 15001 }, { 1, 2304, 20160 },
     // Movie Set: the lot round the space set.
     { 132, 42547, 6912 }, { 132, 35788, -192 }, { 132, 38105, 17132 }, { 132, 40448, 16902 }, { 132, 37120, 9241 },
     // Hotel Hell: the street at the front and the one at the back.
-    { 135, 41952, -58720 }, { 135, 45240, -56377 }, { 135, 36608, -59289 },
+    { 135, 41952, -58720 }, { 135, 45240, -56377 }, { 135, 36608, -59289 }, { 135, 38900, -61050 },
     { 135, 51520, -50432 }, { 135, 48057, -42752 }, { 135, 48723, -50876 }, { 135, 48012, -46374 },
-    // Duke-Burger: the road round the restaurant.
+    // Duke-Burger: the road round the restaurant, with the lines along its middle.
     { 193, 26355, 32224 }, { 193, 34131, 16384 }, { 193, 31820, 42496 }, { 193, 41830, 36544 }, { 193, 15360, 30617 }, { 193, 35737, 45056 },
     { 193, 40704, 14950 }, { 193, 41984, 20601 }, { 193, 39347, 33856 }, { 193, 31712, 40128 }, { 193, 26880, 17587 }, { 193, 28339, 16128 },
-    { 193, 27161, 16870 },
+    { 193, 27161, 16870 }, { 193, 18000, 31744 }, { 193, 24448, 24000 }, { 193, 36864, 48000 }, { 193, 41472, 31424 },
+    { 193, 27400, 38000 }, { 193, 26325, 41557 },
     { -1, 0, 0 },  // (the end)
 };
 
@@ -3663,11 +3665,15 @@ static inline int32_t Sv_MiniOf(int32_t const kind)
 
 // A boss as it comes on this map. Full size Battlelords and Overlords never fit on Hollywood
 // Holocaust and Gun Crazy (see their waves): one of a wave there (Damn I'm Good's, s_hardBosses)
-// always comes as its small self, announced so, with the big one's health (Sv_SpawnEnemy).
-// Everywhere else a big boss always comes full size.
+// always comes as its small self, announced so, with the big one's health (Sv_SpawnEnemy). So they
+// do on a map where few places with room for a big one lead to the players' starts (Hotel Hell:
+// two on its front street, where two players see both, and the last one waited in the back street
+// with no way to them). Everywhere else a big boss always comes full size.
+static int32_t s_smallBosses;  // Sv_RateBossRoom
+
 static inline int32_t Sv_BossKindHere(int32_t const kind)
 {
-    return s_level == 0 || s_level == 1 ? Sv_MiniOf(kind) : kind;
+    return s_smallBosses ? Sv_MiniOf(kind) : kind;
 }
 
 static inline int32_t Sv_KindClass(int32_t kind)
@@ -10296,6 +10302,27 @@ static int32_t Sv_InMainRegion(int32_t const sectNum)
     return s_regionCost[sectNum] < SV_UNREACHABLE && s_scratchCost[s_bestSpawnSect] < SV_UNREACHABLE;
 }
 
+// Few: fewer than 8 for more than a third of the good starts (Duke-Burger has 18, Movie Set 31).
+static void Sv_RateBossRoom(void)
+{
+    int32_t good = 0, few = 0;
+    for (int32_t i = 0, count = min<int32_t>(g_playerSpawnCnt, MAXPLAYERS); i < count; ++i)
+    {
+        playerspawn_t const &spawn = g_playerSpawnPoints[i];
+        vec2_t const pos = { spawn.xyz.x, spawn.xyz.y };
+        if (s_spawnPoor[i])
+            continue;
+        int32_t places = 0;
+        if (Sv_FlowSearch(spawn.sect, pos, SV_CLASS_BIG, s_scratchCost, s_scratchNext))
+            for (int32_t c = 0; c < s_candCount; ++c)
+                places += Sv_CandidateFits(s_cand[c], SV_CLASS_BIG) && s_scratchCost[s_cand[c].sect] < SV_UNREACHABLE;
+        ++good;
+        few += places < 8;
+    }
+    s_smallBosses = s_level == 0 || s_level == 1 || few * 3 > good;
+    SVLOG(1, "big bosses come %s here (few places for them near %d of %d good starts)\n", s_smallBosses ? "as their small selves" : "full size", few, good);
+}
+
 static void Sv_RateSpawns(void)
 {
     int32_t const count = min<int32_t>(g_playerSpawnCnt, MAXPLAYERS);
@@ -10405,6 +10432,7 @@ static void Sv_RateSpawns(void)
     for (int32_t i = 0; i < s_candCount; ++i)
         nearStarts += Sv_NearGoodStart(s_cand[i].x, s_cand[i].y, s_cand[i].z);
     SVLOG(2, "%d of %d spawn points lie within 8 m of a good start (not used while a player is down)\n", nearStarts, s_candCount);
+    Sv_RateBossRoom();
 }
 
 // The way with the most room in front, of 8: a player who comes back does not face a wall.
