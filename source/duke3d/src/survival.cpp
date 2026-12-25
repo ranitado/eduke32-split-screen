@@ -7820,7 +7820,14 @@ int32_t Survival_KeepOutOfWall(int32_t const spriteNum, int32_t const newSect)
         return 0;  // (a parallaxed floor doesn't clip)
     int32_t const floorZ = getflorzofslope(newSect, s->x, s->y);
     int32_t const midZ = s->z - 2 * tilesiz[s->picnum].y * s->yrepeat;
-    return floorZ < getflorzofslope(s->sectnum, s->x, s->y) - 256 && floorZ <= midZ + 1023;
+    if (floorZ < getflorzofslope(s->sectnum, s->x, s->y) - 256 && floorZ <= midZ + 1023)
+        return 1;
+    // Nor under a ceiling its middle doesn't fit below, by the same rule (Red Light District's 113
+    // held a small Overlord for ten minutes).
+    if (sector[newSect].ceilingstat & 1)
+        return 0;
+    int32_t const ceilZ = getceilzofslope(newSect, s->x, s->y);
+    return ceilZ > getceilzofslope(s->sectnum, s->x, s->y) + 256 && ceilZ >= midZ - 1023;
 }
 
 // Nor does one step off an edge into a pocket (A_MoveSprite): its way never leads there
