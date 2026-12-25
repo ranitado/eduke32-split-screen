@@ -688,6 +688,7 @@ static int32_t Sv_AlivePlayers(void)
 struct SvClassInfo_t
 {
     int32_t radius;   // clip distance used by A_MoveSprite
+    int32_t halfW;    // half the width its widest member is drawn (the empty edges of its tile left out)
     int32_t halfH;    // half the sprite height (A_MoveSprite clips at the middle): the tallest member's, for headroom
     int32_t stepH;    // the shortest member's: the steps every member of the class can walk up
     int32_t hopH;     // how far its members rise to hop up a step too high to walk up (Sv_Hop; 0: they don't)
@@ -1704,7 +1705,9 @@ static void Sv_BuildNavData(void)
     // Walkers: troopers, pig cops and the small bosses (taller: the room they need). Their steps
     // are the troopers' and pig cops' (78 px at repeat 40, about 0.87 m with the margin).
     int32_t const walkLow = min(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40));
+    auto halfWidth = [](int32_t const tile, int32_t const repeat) -> int32_t { return tilesiz[tile].x * repeat / 10; };
     s_classInfo[SV_CLASS_WALK].radius = 192;
+    s_classInfo[SV_CLASS_WALK].halfW  = max(halfWidth(LIZTROOP, 40), halfWidth(PIGCOP, 40));
     s_classInfo[SV_CLASS_WALK].halfH  = max(max(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40)), max(halfHeight(BOSS1, 40), halfHeight(BOSS3, 40)));
     s_classInfo[SV_CLASS_WALK].stepH  = walkLow;
     s_classInfo[SV_CLASS_WALK].hopH   = SV_HOP_RISE;
@@ -1713,19 +1716,23 @@ static void Sv_BuildNavData(void)
     // Small bosses: the walkers' sizes (their halfH is the small bosses' already), as their own
     // class only so that their way climbs up no ledge (Sv_ClimbLink: they never climb).
     s_classInfo[SV_CLASS_SMALLBOSS] = s_classInfo[SV_CLASS_WALK];
+    s_classInfo[SV_CLASS_SMALLBOSS].halfW = max(halfWidth(BOSS1, 40), halfWidth(BOSS3, 40));
     // Jumpers: Enforcers (as wide as a trooper in Survival, A_MoveSprite) and Protector Drones.
     // Their scripts' own jump (Sv_JumpAi), taking off harder up a ledge on their way, gets them onto
     // ledges as high as a player's jump (3.7 m, see SV_JUMP_RISE), not only the ones the bots jump onto.
     s_classInfo[SV_CLASS_JUMP].radius = 192;
+    s_classInfo[SV_CLASS_JUMP].halfW  = max(halfWidth(LIZMAN, 40), halfWidth(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].halfH  = max(halfHeight(LIZMAN, 40), halfHeight(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].stepH  = min(halfHeight(LIZMAN, 40), halfHeight(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].hopH   = SV_HOP_RISE;
     s_classInfo[SV_CLASS_JUMP].jumpH  = (Sv_JumpAi(SVK_ENFORCER) && Sv_JumpAi(SVK_PROTECTOR)) ? SV_JUMP_RISE : 0;
     s_classInfo[SV_CLASS_JUMP].fly    = 0;
     s_classInfo[SV_CLASS_FLY].radius  = 192;
+    s_classInfo[SV_CLASS_FLY].halfW   = max(max(halfWidth(OCTABRAIN, 40), halfWidth(DRONE, 40)), halfWidth(COMMANDER, 40));
     s_classInfo[SV_CLASS_FLY].halfH   = max(max(halfHeight(OCTABRAIN, 40), halfHeight(DRONE, 40)), halfHeight(COMMANDER, 40));
     s_classInfo[SV_CLASS_FLY].fly     = 1;
     s_classInfo[SV_CLASS_BIG].radius  = 512;  // Survival_EnemyClipDist
+    s_classInfo[SV_CLASS_BIG].halfW   = max(halfWidth(BOSS1, 80), halfWidth(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].halfH   = max(halfHeight(BOSS1, 80), halfHeight(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].stepH   = min(halfHeight(BOSS1, 80), halfHeight(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].hopH    = 0;  // (full size bosses don't hop)
@@ -2883,24 +2890,54 @@ static inline int32_t Sv_CandidateEyeZ(SvCandidate_t const &c)
     return c.z - min<int32_t>(c.gap / 2, 40 << 8);
 }
 
-// Would players see an enemy of this class standing here? Its feet, middle and head are checked
-// (a low wall hides only the feet); a full size boss shows above cover: its sides are checked too.
+// The left and right edges of an enemy standing at x,y, as each player sees it, at this height: past
+// a door's jamb they show while its middle is hidden.
+static int32_t Sv_EdgesSeenByPlayers(int32_t const x, int32_t const y, int32_t const z, int32_t const sectNum, int32_t const halfW)
+{
+    for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
+    {
+        if (!Sv_PlayerAlive(p))
+            continue;
+        DukePlayer_t const *const ps = g_player[p].ps;
+        int32_t const dx = x - ps->pos.x, dy = y - ps->pos.y;
+        int32_t const len = max(FindDistance2D(dx, dy), 1);
+        for (int32_t side = -1; side <= 1; side += 2)
+        {
+            int32_t const sx = x - side * (int32_t)((int64_t)dy * halfW / len);
+            int32_t const sy = y + side * (int32_t)((int64_t)dx * halfW / len);
+            int16_t sideSect = (int16_t)sectNum;
+            updatesector(sx, sy, &sideSect);
+            if (sideSect >= 0 && cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, z, sideSect)
+                && cansee(x, y, z, sectNum, sx, sy, z, sideSect))  // (an edge inside a wall doesn't show in the room behind it)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+// Would players see an enemy of this class standing here? Its feet, middle, head and edges are
+// checked (a low wall hides only the feet, a door's top all but the feet); a full size boss shows
+// above cover: its sides are checked there too.
 static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
 {
     int32_t const eyeZ = Sv_CandidateEyeZ(c);
     if (Sv_PointSeenByPlayers(c.x, c.y, eyeZ, c.sect))
         return 1;
     int32_t const halfH = s_classInfo[cls].halfH;
+    int32_t const halfW = s_classInfo[cls].halfW;
     int32_t const ceilZ = c.z - c.gap + 512;
-    int32_t const heights[3] = { c.z - (24 << 8), c.z - halfH, c.z - 2 * halfH };
-    for (int32_t k = 0; k < 3; ++k)
+    int32_t const heights[4] = { c.z - (4 << 8), c.z - (24 << 8), c.z - halfH, c.z - 2 * halfH };
+    for (int32_t k = 0; k < 4; ++k)
         if (Sv_PointSeenByPlayers(c.x, c.y, max(heights[k], ceilZ), c.sect))
             return 1;
+    if (Sv_EdgesSeenByPlayers(c.x, c.y, max(c.z - halfH, ceilZ), c.sect, halfW))
+        return 1;
     if (cls == SV_CLASS_FLY)
     {
         // A flyer comes in up in the air (Sv_SpawnEnemy): seen up there?
         int32_t const flyZ = max<int32_t>(c.z - c.gap + 2 * halfH + 1024, c.z - (40 << 8));
-        return Sv_PointSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect) || Sv_PointSeenByPlayers(c.x, c.y, max(flyZ - 2 * halfH, ceilZ), c.sect);
+        return Sv_PointSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect) || Sv_PointSeenByPlayers(c.x, c.y, max(flyZ - 2 * halfH, ceilZ), c.sect)
+               || Sv_EdgesSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect, halfW);
     }
     if (cls != SV_CLASS_BIG)
         return 0;
