@@ -21,6 +21,9 @@ tilefromtexture 20005 {
 tilefromtexture 20006 {
     file "levelthumbs/levelthumb_a0_e1_l07.png"
 }
+tilefromtexture 20007 {
+    file "levelthumbs/levelthumb_a0_e1_l08.png"
+}
 tilefromtexture 20016 {
     file "levelthumbs/levelthumb_a0_e2_l01.png"
 }
@@ -144,6 +147,18 @@ tilefromtexture 20126 {
 tilefromtexture 20127 {
     file "levelthumbs/levelthumb_a3_caribbean_l08.png"
 }
+tilefromtexture 20140 {
+    file "levelthumbs/levelthumb_a3_caribbean_dm1.png"
+}
+tilefromtexture 20141 {
+    file "levelthumbs/levelthumb_a3_caribbean_dm2.png"
+}
+tilefromtexture 20142 {
+    file "levelthumbs/levelthumb_a3_caribbean_dm3.png"
+}
+tilefromtexture 20143 {
+    file "levelthumbs/levelthumb_a3_caribbean_dm4.png"
+}
 tilefromtexture 20080 {
     file "levelthumbs/levelthumb_a1_dc_l01.png"
 }
@@ -194,4 +209,7 @@ tilefromtexture 20105 {
 }
 tilefromtexture 20106 {
     file "levelthumbs/levelthumb_a2_winter_l07.png"
+}
+tilefromtexture 20107 {
+    file "levelthumbs/levelthumb_a2_winter_l08.png"
 }

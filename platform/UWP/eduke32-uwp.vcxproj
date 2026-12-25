@@ -718,6 +718,10 @@ echo )shader^&quot;; &gt;&gt; $(IntermediateOutputPath)%(Filename)%(Extension).c
       <DeploymentContent>true</DeploymentContent>
       <Link>levelthumbs\levelthumb_a0_e1_l07.png</Link>
     </None>
+    <None Include="..\..\levelthumbs\levelthumb_a0_e1_l08.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a0_e1_l08.png</Link>
+    </None>
     <None Include="..\..\levelthumbs\levelthumb_a0_e2_l01.png">
       <DeploymentContent>true</DeploymentContent>
       <Link>levelthumbs\levelthumb_a0_e2_l01.png</Link>
@@ -917,6 +921,26 @@ echo )shader^&quot;; &gt;&gt; $(IntermediateOutputPath)%(Filename)%(Extension).c
     <None Include="..\..\levelthumbs\levelthumb_a2_winter_l07.png">
       <DeploymentContent>true</DeploymentContent>
       <Link>levelthumbs\levelthumb_a2_winter_l07.png</Link>
+    </None>
+    <None Include="..\..\levelthumbs\levelthumb_a2_winter_l08.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a2_winter_l08.png</Link>
+    </None>
+    <None Include="..\..\levelthumbs\levelthumb_a3_caribbean_dm1.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a3_caribbean_dm1.png</Link>
+    </None>
+    <None Include="..\..\levelthumbs\levelthumb_a3_caribbean_dm2.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a3_caribbean_dm2.png</Link>
+    </None>
+    <None Include="..\..\levelthumbs\levelthumb_a3_caribbean_dm3.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a3_caribbean_dm3.png</Link>
+    </None>
+    <None Include="..\..\levelthumbs\levelthumb_a3_caribbean_dm4.png">
+      <DeploymentContent>true</DeploymentContent>
+      <Link>levelthumbs\levelthumb_a3_caribbean_dm4.png</Link>
     </None>
     <None Include="..\..\levelthumbs\levelthumb_a3_caribbean_l01.png">
       <DeploymentContent>true</DeploymentContent>

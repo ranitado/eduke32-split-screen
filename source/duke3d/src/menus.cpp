@@ -7068,7 +7068,7 @@ static int32_t Menu_GetLevelThumbnailTile(int32_t const volumeNum, int32_t const
         if (volumeNum == 2)
             tile = 20120 + levelNum;
         else if (volumeNum == 1 && levelNum < 4) // its Duke Match maps
-            tile = -1;
+            tile = 20140 + levelNum;
         break;
     }
 
