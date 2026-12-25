@@ -2282,9 +2282,12 @@ static int32_t DukeBot_FindDetour(int32_t const botNum, vec2_t const target, int
         int32_t const nl = FindDistance2D(nx, ny);
         // (less far away from it on a narrow ledge)
         static int32_t const offsets[] = { 280, 140, 48 };
-        for (int32_t const offset : offsets)
-            if (nl >= 64 && DukeBot_AddCorner(wall[w].x + nx * offset / nl, wall[w].y + ny * offset / nl, sectNum, target))
+        for (int32_t i = 0; nl >= 64 && i < ARRAY_SSIZE(offsets); ++i)
+        {
+            vec2_t const p = { wall[w].x + nx * offsets[i] / nl, wall[w].y + ny * offsets[i] / nl };
+            if ((i == 0 || Nav_HasRoom(p, sectNum)) && DukeBot_AddCorner(p.x, p.y, sectNum, target))
                 break;
+        }
     }
 
     for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
