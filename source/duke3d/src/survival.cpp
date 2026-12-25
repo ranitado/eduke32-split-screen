@@ -393,11 +393,11 @@ static int16_t s_countedPic[MAXSPRITES];  // tile of an enemy whose death was co
 static int32_t s_markHalfH[MAXSPRITES];   // the height its mark goes over it (eased; 0: none yet)
 static int16_t s_zeroPic[MAXSPRITES];     // an untracked enemy seen standing at 0 health a second ago
 static int32_t s_stuckEvents;
-// This game's skills and safety net (the log: the wave cleared and status lines). Jumps are
+// This game's skills (the log: the wave cleared and status lines). Jumps are
 // s_jumpCount and s_jumpMisses (Sv_JumpUpLedge).
 static int32_t s_svHops, s_svHopMisses;      // hops up a step too high to walk, and those that fell short
 static int32_t s_svClimbs, s_svClimbMisses;  // climbs up a ledge on an ally, and those that fell short
-static int32_t s_svLost;                     // enemies sealed away from every player: sent round (the safety net)
+static int32_t s_svLost;                     // enemies sealed away from every player
 static int32_t s_wavesCleared;
 static uint32_t s_clearedWaveBits; // which waves were cleared in this game (the map's star needs all ten)
 static int32_t s_lastStatusSecond;
@@ -1717,7 +1717,7 @@ static void Sv_BuildNavData(void)
     s_classInfo[SV_CLASS_BIG].hopH    = 0;  // (full size bosses don't hop)
     s_classInfo[SV_CLASS_BIG].jumpH   = 0;
     s_classInfo[SV_CLASS_BIG].fly     = 0;
-    s_emperorHalfH = halfHeight(BOSS2, 120);
+    s_emperorHalfH = halfHeight(BOSS2, 80);
     s_classInfo[SV_CLASS_FLY].stepH   = s_classInfo[SV_CLASS_FLY].halfH;
     s_classInfo[SV_CLASS_FLY].hopH    = 0;
     s_classInfo[SV_CLASS_FLY].jumpH   = 0;
@@ -3039,8 +3039,8 @@ static int32_t Sv_WalkLength(int32_t const playerNum, int32_t const cls, int32_t
 }
 
 // The Cycloid Emperor walks only on its field (A_MoveSprite: Survival_EmperorMayEnter): the sectors
-// of the points below, each naming the sector it lies in. It comes
-// in wave 10 on every map with a field (Sv_WaveBosses). sv_emperorfield sets one for a test.
+// of the points below, each naming the sector it lies in. It comes in wave 10 on every map with a
+// field (Sv_WaveBosses). sv_emperorfield sets one for a test.
 struct SvFieldPoint_t
 {
     int16_t level;
@@ -3048,6 +3048,19 @@ struct SvFieldPoint_t
 };
 
 static SvFieldPoint_t const s_emperorFields[] = {
+    // Hollywood Holocaust: the street and the cinema's forecourt.
+    { 0, 10636, 45996 }, { 0, 9216, 50560 }, { 0, 7539, 41312 }, { 0, 13536, 48256 }, { 0, 7680, 49318 }, { 0, 1696, 45363 }, { 0, 17107, 60236 },
+    // Red Light District: the building site and its pavements.
+    { 1, 7577, 31488 }, { 1, 7424, 15001 }, { 1, 2304, 20160 },
+    // Movie Set: the lot round the space set.
+    { 132, 42547, 6912 }, { 132, 35788, -192 }, { 132, 38105, 17132 }, { 132, 40448, 16902 }, { 132, 37120, 9241 },
+    // Hotel Hell: the street at the front and the one at the back.
+    { 135, 41952, -58720 }, { 135, 45240, -56377 }, { 135, 36608, -59289 },
+    { 135, 51520, -50432 }, { 135, 48057, -42752 }, { 135, 48723, -50876 }, { 135, 48012, -46374 },
+    // Duke-Burger: the road round the restaurant.
+    { 193, 26355, 32224 }, { 193, 34131, 16384 }, { 193, 31820, 42496 }, { 193, 41830, 36544 }, { 193, 15360, 30617 }, { 193, 35737, 45056 },
+    { 193, 40704, 14950 }, { 193, 41984, 20601 }, { 193, 39347, 33856 }, { 193, 31712, 40128 }, { 193, 26880, 17587 }, { 193, 28339, 16128 },
+    { 193, 27161, 16870 },
     { -1, 0, 0 },  // (the end)
 };
 
@@ -3289,9 +3302,6 @@ static void Sv_PickPass(SvPick_t const &o, int32_t const relax, int32_t const se
     int32_t const withRelax1 = relax == 0 && o.maxRelax >= 1;  // relax 1 spots (20-25 m of way) go with relax 0
     int32_t const minDist = Sv_RelaxMinDist(relax);
     int32_t const minPath = Sv_RelaxMinPath(withRelax1 ? 1 : relax);
-    // Never in sight, whatever the relax level. Only the Cycloid Emperor's field is open ground
-    // everyone sees: it awakens there in sight (announced first), still 20 m or more away.
-    int32_t const allowSeen = o.emperor;
     int32_t const allowUnreachable = relax >= 4;
     int32_t firstX = INT32_MIN, firstY = 0;
 
@@ -3372,7 +3382,7 @@ static void Sv_PickPass(SvPick_t const &o, int32_t const relax, int32_t const se
         if (pathCost >= SV_UNREACHABLE)
             pathCost = dist;
         int32_t const seen = Sv_CandidateSeen(c, o.cls) || (o.alsoCls >= 0 && Sv_CandidateSeen(c, o.alsoCls));
-        if ((!allowSeen || (o.boss && !o.emperor)) && seen)
+        if (seen)  // (never in sight, whatever the relax level)
             SV_SKIP(SV_WHY_SEEN);
         if (s_pickWhy)
             s_pickWhy[i] = SV_WHY_OK;
@@ -3493,7 +3503,6 @@ struct SvEnemy_t
     uint8_t direct;          // sees its target: the game's own AI steers
     uint8_t healthScaled;
     uint8_t testKilled;      // sv_testkill hit it already (testKillTic: when; hit again a second later if it lives)
-    uint8_t healthExact;     // healthBase is its health as it is (a boss that came back)
     uint8_t noKill;          // its death was counted already (it came back somehow): not again
     int32_t fullHealth;      // its health when it came in
     int32_t waterWait;       // seconds it has waited at the water's edge for a swimmer
@@ -3581,13 +3590,6 @@ static SvEnemy_t s_enemy[SV_MAX_ENEMIES];
 static int32_t   s_enemyCount;
 static int16_t   s_enemySlot[MAXSPRITES];
 
-// A boss sent round through the reserve (Sv_Recycle): it comes back with the health it had.
-struct SvBossBack_t
-{
-    int32_t kind;
-    int32_t health, fullHealth;
-};
-
 struct SvBattalion_t
 {
     uint8_t kinds[8];
@@ -3598,15 +3600,12 @@ struct SvBattalion_t
     int32_t cls;          // the class every member moves as (and the spot was chosen for)
     int32_t minDist;      // how far from players the spot was when chosen: kept for every member
     uint8_t mixed;        // walkers with jumpers among them (moves as walkers, at a spot jumpers fit too)
-    int32_t allowSeen;    // the spot was chosen in sight (nothing else was left)
     int32_t blockedTic;   // since when somebody has stood on the spot (0: free)
     uint8_t lowFlow;      // its spot is a closet behind a transporter
     uint8_t relax, seen;  // how far the spawn rules had to bend for its spot (log)
     int32_t way;          // its spot's way to the nearest player (log)
     int32_t planTic;      // when it was meant to start coming in: everybody is in within 10 s of it
     uint8_t rerouted;     // moved to another spot after 8 s (the rest come quickly)
-    uint8_t hasBack;      // a boss sent round: it comes back as it was (back, taken when planned: Sv_TakeBack)
-    SvBossBack_t back;
     uint8_t nearStart;    // its spot is within 8 m of a good start while someone is down (the 30 s step
                           // had nothing else): its members still come
 };
@@ -3641,10 +3640,6 @@ static int32_t Sv_BattalionsNear(int32_t const x, int32_t const y, int32_t const
 }
 static uint8_t s_reserve[SV_MAX_QUEUE];  // enemies of this wave still to come (reinforcements)
 static int32_t s_reserveCount;
-
-// Bosses sent round through the reserve (Sv_ReserveBack), not yet planned to come back.
-static SvBossBack_t s_bossBack[8];
-static int32_t      s_bossBackCount;
 
 static inline int32_t Sv_MiniOf(int32_t const kind)
 {
@@ -3712,43 +3707,6 @@ static void Sv_ReserveKind(int32_t const kind)
         s_reserve[s_reserveCount++] = (uint8_t)kind;
     else
         SVLOG(1, "no room left in the reserve: a %s is dropped\n", s_kinds[kind].name);
-}
-
-// The same for an enemy sent round (Sv_Recycle): a boss keeps its health.
-static void Sv_ReserveBack(SvEnemy_t const &e)
-{
-    Sv_ReserveKind(e.kind);
-    if (!s_kinds[e.kind].boss || s_bossBackCount >= (int32_t)ARRAY_SIZE(s_bossBack))
-        return;
-    SvBossBack_t &b = s_bossBack[s_bossBackCount++];
-    b.kind = e.kind;
-    b.health = max<int32_t>(1, sprite[e.sprite].extra);
-    b.fullHealth = e.fullHealth;
-}
-
-// A boss's squad being planned takes the entry of one of its kind sent round, if there is one: it
-// comes back as it was.
-static void Sv_TakeBack(SvBattalion_t &b)
-{
-    b.hasBack = 0;
-    if (b.count != 1 || !s_kinds[b.kinds[0]].boss)
-        return;
-    for (int32_t k = 0; k < s_bossBackCount; ++k)
-        if (s_bossBack[k].kind == b.kinds[0])
-        {
-            b.back = s_bossBack[k];
-            b.hasBack = 1;
-            s_bossBack[k] = s_bossBack[--s_bossBackCount];
-            return;
-        }
-}
-
-// ... and gives it back when it goes back to the reserve without coming in.
-static void Sv_GiveBack(SvBattalion_t &b)
-{
-    if (b.hasBack && s_bossBackCount < (int32_t)ARRAY_SIZE(s_bossBack))
-        s_bossBack[s_bossBackCount++] = b.back;
-    b.hasBack = 0;
 }
 
 // From Let's Rock up, a boss has a quarter less health (Sv_StartWave gives part of it to the
@@ -3931,14 +3889,10 @@ static int32_t Sv_SpawnEnemy(int32_t kind, int32_t const candIndex, int32_t cons
         return -1;
 
     SvCandidate_t const &c = s_cand[candIndex];
-    int32_t healthBase = 0;
-
-    // A big boss on a map where it comes as its small self: with the big one's health.
-    if (Sv_BossKindHere(kind) != kind)
-    {
-        healthBase = s_kinds[kind].health;
-        kind = Sv_BossKindHere(kind);
-    }
+    // The table's health, not the script's (Duke 3D gives the small Overlord 1, say). A big boss on
+    // a map where it comes as its small self keeps the big one's.
+    int32_t const healthBase = s_kinds[kind].health;
+    kind = Sv_BossKindHere(kind);
 
     int32_t const cls = Sv_KindClass(kind);
     vec2_t pos;
@@ -4124,7 +4078,6 @@ static void Sv_TakeSpot(SvBattalion_t &b, int32_t const cand, int32_t const minD
 {
     b.cand = cand;
     b.minDist = minDist;
-    b.allowSeen = b.kinds[0] == SVK_EMPEROR;
     b.relax = (uint8_t)max<int32_t>(relax, 0);
     b.seen = (uint8_t)seen;
     b.blockedTic = 0;
@@ -4167,20 +4120,12 @@ static int32_t Sv_PickBattalionSpot(SvBattalion_t &b, int32_t const avoidX, int3
     }
     int32_t cand = -1;
 
-    // The Emperor comes only on its field (in sight or not), 20 m or more by the way; when the wave
-    // has gone on for 30 s without a spot there, as close as 10 m. Until then it waits.
+    // The Emperor comes only on its field, out of sight like everyone and 20 m or more by the way.
+    // Until there is such a spot it waits.
     if (b.kinds[0] == SVK_EMPEROR)
     {
         o.emperor = 1;
         cand = Sv_PickCandidate(o);
-        if (cand < 0 && s_state == SV_STATE_WAVE && s_stateTics >= 30 * SV_TICS)
-        {
-            o.boss = 0;
-            cand = Sv_PickCandidate(o);
-            if (cand >= 0)
-                SVLOG(1, "no spot 20 m away on the Cycloid Emperor's field for %d s: it comes closer\n", s_stateTics / SV_TICS);
-            o.boss = 1;
-        }
         o.emperor = 0;
     }
 
@@ -4510,10 +4455,7 @@ static void Sv_PlanBattalions(uint8_t const *const kinds, int32_t const count, i
             // as walkers, at one jumpers fit too (b.mixed); jumpers alone move as jumpers.
             b.cls = c;
             if (c == SV_CLASS_BIG && b.count > 0)
-            {
                 b.cls = Sv_KindClass(b.kinds[0]);
-                Sv_TakeBack(b);  // (one sent round: as it was)
-            }
             else if (c == SV_CLASS_WALK)
             {
                 int32_t jumpers = 0;
@@ -4535,7 +4477,6 @@ static void Sv_PlanBattalions(uint8_t const *const kinds, int32_t const count, i
                     SVLOG(1, "no spawn point for a squad of %d %s: they come later\n", b.count, s_kinds[b.kinds[0]].name);
                 for (int32_t i = 0; i < b.count; ++i)
                     Sv_ReserveKind(b.kinds[i]);
-                Sv_GiveBack(b);
                 s_reserveNotBefore = s_tic + SV_TICS;
                 noSpot = 1;
                 continue;
@@ -4636,7 +4577,6 @@ static void Sv_DisbandBattalion(SvBattalion_t &bat, char const *const why)
         SVLOG(1, "battalion at sect %d (%s): the other %d come later\n", s_cand[bat.cand].sect, why, bat.count - bat.spawned);
     for (int32_t k = bat.spawned; k < bat.count; ++k)
         Sv_ReserveKind(bat.kinds[k]);
-    Sv_GiveBack(bat);
     bat.count = bat.spawned;
 }
 
@@ -4650,8 +4590,6 @@ static void Sv_Replan(char const *const why)
             kinds[count++] = s_battalion[b].kinds[k];
     for (int32_t r = 0; r < s_reserveCount && count < SV_MAX_QUEUE; ++r)
         kinds[count++] = s_reserve[r];
-    for (int32_t b = 0; b < s_battalionCount; ++b)
-        Sv_GiveBack(s_battalion[b]);
 
     OSD_Printf("SV: %s with %d enemies to come: planning them again\n", why, count);
     s_battalionCount = 0;
@@ -4707,9 +4645,8 @@ static void Sv_UpdateBattalions(void)
         // A ring point, when somebody stands on the spot, keeps the same floor (Sv_SpawnSpot). While
         // someone is down, no member comes within 8 m of a good start (unless the spot was taken
         // there, the 30 s step having nothing else).
-        s_memberMinDist = bat.allowSeen ? 0 : bat.minDist;
-        s_memberMinWay = bat.allowSeen ? 0 : SV_MIN_SPAWN_DIST;
-        if (!bat.allowSeen)
+        s_memberMinDist = bat.minDist;
+        s_memberMinWay = SV_MIN_SPAWN_DIST;
         {
             int32_t const tooClose = Sv_NearestPlayerDist(c.x, c.y, Sv_CandidateEyeZ(c)) < bat.minDist
                                      || Sv_NearestPathCost(memberCls, c.sect, { c.x, c.y }, nullptr) < SV_MIN_SPAWN_DIST;
@@ -4722,9 +4659,7 @@ static void Sv_UpdateBattalions(void)
             }
         }
 
-        // A boss sent round comes back as it was: the entry its squad took when planned (Sv_TakeBack).
-        int32_t const back = bat.hasBack && bat.back.kind == kind;
-        int32_t const result = Sv_SpawnEnemy(kind, bat.cand, bat.spawned, !bat.allowSeen);
+        int32_t const result = Sv_SpawnEnemy(kind, bat.cand, bat.spawned, 1);
         if (result == -2)
         {
             // Somebody stands there: try again shortly; after half a second the rest goes to a free
@@ -4747,24 +4682,11 @@ static void Sv_UpdateBattalions(void)
         bat.blockedTic = 0;
 
         ++bat.spawned;
-        if (result >= 0 && back)
-        {
-            SvEnemy_t &n = s_enemy[s_enemySlot[result]];
-            n.healthBase = bat.back.health;
-            n.healthExact = 1;
-            n.fullHealth = bat.back.fullHealth;
-            SVLOG(1, "%s (sprite %d) comes back with the health it had (%d)\n", s_kinds[n.kind].name, result, n.healthBase);
-            bat.hasBack = 0;
-        }
         if (result == -1)
         {
             // The engine refused (out of sprites): later, as a reinforcement.
             if (++s_spawnFailures <= 40)
-            {
                 Sv_ReserveKind(kind);
-                if (back)
-                    Sv_GiveBack(bat);
-            }
             else
                 OSD_Printf("SV: the engine keeps refusing new enemies: a %s is dropped\n", s_kinds[kind].name);
             s_reserveNotBefore = s_tic + 2 * SV_TICS;
@@ -7129,7 +7051,7 @@ int32_t Survival_StepOnHead(int32_t const spriteNum)
 // Cut off from every player (no way to any of them, Sv_RefreshTarget): it goes through its own part
 // of the map to where it gets nearest a player in a straight line (Sv_BuildWaitField: the foot of
 // their ledge or crate, the shore) and waits there for as long as it takes. It is never moved nor
-// sent round for that (only the safety net sends one round: Sv_CantLeave), so the wave waits too.
+// sent round for that, so the wave waits too.
 // Once there, or seeing a player, its script has it: it walks at the nearest player as far as it
 // gets and fights. The opening it goes for (-1: none).
 static int32_t Sv_WaitWall(SvEnemy_t const &e, spritetype const *const s)
@@ -7352,7 +7274,7 @@ void Survival_SteerActor(int32_t const spriteNum, int32_t const playerNum, int32
         e.hopWall = -1;
     }
 
-    if (s->extra <= 0 || e.kind == SVK_EMPEROR || s_noSteer)
+    if (s->extra <= 0 || s_noSteer)
         return;
 
     // A trooper on its jetpack flies as in the campaign: the walkers' way along the floor is no
@@ -7552,7 +7474,7 @@ int32_t Survival_SteeringOwnsAngle(int32_t const spriteNum)
     if (slot < 0)
         return 0;
     SvEnemy_t const &e = s_enemy[slot];
-    if (e.kind == SVK_EMPEROR || sprite[spriteNum].extra <= 0 || s_noSteer || Sv_OnJetpack(e))
+    if (sprite[spriteNum].extra <= 0 || s_noSteer || Sv_OnJetpack(e))
         return 0;
     if (s_tic < e.braceUntil)
         return 0;  // bracing for a climber: it faces the player to fire (Sv_Climb)
@@ -7724,31 +7646,8 @@ int32_t Survival_EnemyFlySpeed(int32_t const spriteNum, int32_t const zvel)
     return zvel * SV_SPEED_PERCENT / 100;
 }
 
-// A sprite at its place: setsprite plus the remembered position used for interpolation.
-static void Sv_MoveSpriteTo(int32_t const spriteNum, int32_t const x, int32_t const y, int32_t const z, int32_t const sectNum)
-{
-    vec3_t const pos = { x, y, z };
-    setsprite(spriteNum, &pos);
-    if (sprite[spriteNum].sectnum != sectNum)
-        changespritesect(spriteNum, sectNum);
-    actor[spriteNum].bpos = pos;
-}
-
-// Sent round (the safety net, Sv_UpdateEnemies; sv_recycletest): it leaves the map, unseen, goes
-// back into the reserve and comes again later as a reinforcement from a spawn point. A boss comes
-// back with the health it had (Sv_ReserveBack). Never counted toward anything, never taken off for
-// good. (index now holds another enemy.)
-static void Sv_Recycle(int32_t const index)
-{
-    SvEnemy_t const e = s_enemy[index];
-    Sv_ReserveBack(e);
-    A_DeleteSprite(e.sprite);
-    Sv_RemoveEnemy(index);
-}
-
-// The safety net's map test: where it stands, players can't get to and back from, and it can't
-// get out of (s_canLeave: the Noctis pit, a spot that went wrong). Never the Emperor or a Recon,
-// nor a trooper on its jetpack (it flies: the Mall's outside lot).
+// Where it stands, players can't get to and back from, and it can't get out of (s_canLeave): the
+// map has a fault there (the log only). Not the Emperor or a Recon, nor a trooper on its jetpack.
 static int32_t Sv_CantLeave(SvEnemy_t const &e, spritetype const *const s)
 {
     return (unsigned)s->sectnum < (unsigned)numsectors && e.kind != SVK_EMPEROR && e.kind != SVK_RECON && !s_canLeave[e.cls][s->sectnum]
@@ -8269,14 +8168,8 @@ static void Sv_UpdateEnemies(void)
         // Health: once the script has set its own starting health (first tic).
         if (!e.healthScaled && (AC_AI_ID(a->t_data) != 0 || s_tic - e.spawnTic >= 3) && s->extra > 0)
         {
-            if (e.healthExact)
-                s->extra = (int16_t)clamp<int32_t>(e.healthBase, 1, 32000);
-            else
-            {
-                int32_t const base = e.healthBase > 0 ? e.healthBase : s->extra;
-                int32_t const boss = s_kinds[e.kind].boss || e.healthBase > 0;
-                s->extra = (int16_t)clamp<int32_t>(base * Sv_HealthPercent(boss) / 100, 1, 32000);
-            }
+            int32_t const base = e.healthBase > 0 ? e.healthBase : s->extra;
+            s->extra = (int16_t)clamp<int32_t>(base * Sv_HealthPercent(s_kinds[e.kind].boss) / 100, 1, 32000);
             e.healthScaled = 1;
             if (!e.fullHealth)
                 e.fullHealth = s->extra;
@@ -8574,31 +8467,19 @@ static void Sv_UpdateEnemies(void)
             Sv_AddBigStuckSect(s->sectnum);
         }
 
-        // The safety net, the only enemy Survival moves: for 30 checks in a row no way to any living
-        // player from where it can't get out of (s_canLeave; one waiting out of the players' reach
-        // that only brushes such a nook is not lost), no living player in its sector, nobody seeing
-        // any of it for 3 checks, and not one the net leaves alone (Sv_CantLeave). It leaves and comes
-        // again later (Sv_Recycle). Players out of its reach, a lift away, a closed door: it waits.
-        // A walker in there with a way to a player where players can get has it only up a ledge
-        // on an ally's back (s_canLeave counts none): one alone can't take it, so it counts as none.
+        // For the log: 30 checks in a row no way to any living player from where it can't get out of
+        // (s_canLeave). It stays: Survival never moves nor removes an enemy. A walker in there with a
+        // way to a player where players can get has it only up a ledge on an ally's back (s_canLeave
+        // counts none): one alone can't take it, so it counts as none.
         int32_t const sealedIn = (unsigned)s->sectnum < (unsigned)numsectors && !s_canLeave[e.cls][s->sectnum];
         int32_t const root = e.target >= 0 ? s_flowRoot[e.target][e.cls] : -1;
         int32_t const legUpOnly = e.cls == SV_CLASS_WALK && (unsigned)root < (unsigned)numsectors && s_playable[root];
         e.lostRun = (e.target < 0 || legUpOnly) && Sv_AlivePlayers() > 0 && sealedIn ? e.lostRun + 1 : 0;
-        if (e.lostRun >= 30 && e.hiddenRun >= 3 && Sv_CantLeave(e, s))
+        if (e.lostRun == 30 && Sv_CantLeave(e, s))
         {
-            int32_t playerHere = 0;
-            for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
-                playerHere |= Sv_PlayerAlive(p) && sprite[g_player[p].ps->i].sectnum == s->sectnum;
-            if (!playerHere)
-            {
-                SVLOG(1, "%s (sprite %d) is lost in sect %d (players can't get there and it can't get out%s): it leaves and comes again later\n",
-                      s_kinds[e.kind].name, e.sprite, (int32_t)s->sectnum, sector[s->sectnum].lotag == ST_2_UNDERWATER ? ", under water" : "");
-                ++s_svLost;
-                Sv_Recycle(i);
-                --i;  // (i holds another enemy now)
-                continue;
-            }
+            SVLOG(1, "%s (sprite %d) is sealed in sect %d at %d,%d: players can't get there and it can't get out\n", s_kinds[e.kind].name,
+                  e.sprite, (int32_t)s->sectnum, s->x, s->y);
+            ++s_svLost;
         }
     }
 
@@ -9489,7 +9370,6 @@ static void Sv_StartWave(int32_t const wave)
     }
 
     s_reserveCount = 0;
-    s_bossBackCount = 0;
     s_battalionCount = 0;
 
     // Paths for every kind of enemy in this wave, before choosing where they come in. The walkers'
@@ -9894,9 +9774,7 @@ static void Sv_LogStatus(void)
     }
 }
 
-// Lost (the safety net): no way to any player, and it can't get out of where it is. It leaves once
-// that has held for 30 checks, nobody has seen it for 3 and no player is in its sector
-// (Sv_UpdateEnemies).
+// Lost: no way to any player, and it can't get out of where it is.
 static int32_t Sv_StallLost(SvEnemy_t const &e, spritetype const *const s)
 {
     return Sv_CantLeave(e, s);
@@ -10017,7 +9895,6 @@ static void Sv_ResetState(void)
     s_enemyCount = 0;
     s_battalionCount = 0;
     s_reserveCount = 0;
-    s_bossBackCount = 0;
     s_bannerUntil = 0;
     s_bannerStart = 0;
     s_bannerQueued = 0;
@@ -10796,7 +10673,7 @@ struct SvMapItemBoard_t
 };
 
 static SvMapItemBoard_t const s_mapItemBoards[] = {
-    { -1, 0, 0 },
+    { 0, 325, 1975 }, { 1, 278, 1759 }, { 132, 209, 1399 }, { 135, 359, 2454 }, { 193, 385, 2468 },
 };
 
 struct SvMapItem_t
@@ -10806,7 +10683,56 @@ struct SvMapItem_t
 };
 
 static SvMapItem_t const s_mapItems[] = {
-    { -1, 0, 0, 0, 0 },
+    // Hollywood Holocaust: only the pistol, the shotgun and pipebombs lie where players get.
+    { 0, 22, 205, 7680, 49318 },  // chaingun
+    { 0, 23, 255, 10636, 45996 },  // missile launcher
+    { 0, 24, 133, 21785, 43520 },  // freezethrower
+    { 0, 25, 128, 27033, 46748 },  // shrinker
+    { 0, 27, 300, 24256, 43072 },  // laser tripbomb
+    { 0, 29, 179, 1696, 45363 },  // devastator
+    { 0, 41, 310, 29388, 41280 },  // chaingun ammo
+    { 0, 37, 72, 22016, 46105 },  // freezer ammo
+    { 0, 42, 207, 9216, 50560 },  // devastator ammo
+    { 0, 46, 151, 17107, 60236 },  // shrinker ammo
+    { 0, 44, 305, 7539, 41312 },  // missiles
+    { 0, 45, 302, 20768, 56448 },  // expander ammo
+    { 0, 41, 52, 25376, 48911 },  // chaingun ammo
+    { 0, 47, 260, 16518, 46140 },  // pipebombs
+    { 0, 44, 73, 26112, 43008 },  // missiles
+    // Red Light District: its pistol, chaingun, shotgun and missile launcher are all there is.
+    { 1, 24, 174, 2304, 20160 },  // freezethrower
+    { 1, 25, 239, 7577, 31488 },  // shrinker
+    { 1, 29, 205, -11827, 7616 },  // devastator
+    { 1, 27, 179, -7251, 34675 },  // laser tripbomb
+    { 1, 53, 139, -10406, 29235 },  // medkit
+    { 1, 37, 155, -17472, 31129 },  // freezer ammo
+    { 1, 42, 121, 537, 31232 },  // devastator ammo
+    { 1, 46, 106, -10982, 35328 },  // shrinker ammo
+    { 1, 45, 244, -4630, 4864 },  // expander ammo
+    { 1, 47, 19, -5376, 2073 },  // pipebombs
+    // Movie Set.
+    { 132, 23, 160, 42547, 6912 },  // missile launcher
+    { 132, 24, 207, 37120, 9241 },  // freezethrower
+    { 132, 25, 172, 34406, 14796 },  // shrinker
+    { 132, 27, 155, 25315, 8320 },  // laser tripbomb
+    { 132, 54, 75, 31347, 435 },  // armor
+    { 132, 37, 153, 24195, 14848 },  // freezer ammo
+    { 132, 45, 171, 32678, 10124 },  // expander ammo
+    { 132, 49, 206, 40448, 16902 },  // shotgun shells
+    // Hotel Hell.
+    { 135, 24, 170, 39308, -37504 },  // freezethrower
+    { 135, 25, 123, 48243, -36608 },  // shrinker
+    { 135, 45, 167, 51520, -50432 },  // expander ammo
+    { 135, 40, 161, 41952, -58720 },  // pistol ammo
+    // Duke-Burger.
+    { 193, 23, 330, 35737, 45056 },  // missile launcher
+    { 193, 29, 286, 41830, 36544 },  // devastator
+    { 193, 25, 121, 40704, 14950 },  // shrinker
+    { 193, 21, 292, 26355, 32224 },  // pistol
+    { 193, 53, 223, 34176, 37299 },  // medkit
+    { 193, 41, 287, 30694, 33254 },  // chaingun ammo
+    { 193, 44, 128, 34304, 9932 },  // missiles
+    { 193, 41, 67, 40908, 10675 },  // chaingun ammo
 };
 
 void Survival_AddMapItems(void)
@@ -12501,7 +12427,6 @@ static int osdcmd_sv_killall(osdcmdptr_t parm)
         return OSDCMD_OK;
 
     s_reserveCount = 0;
-    s_bossBackCount = 0;
     s_battalionCount = 0;
     s_killAllUntil = s_tic + SV_TICS;
 

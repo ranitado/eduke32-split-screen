@@ -669,7 +669,7 @@ void P_DoQuote(int32_t q, DukePlayer_t *p)
     if (ud.fta_on == 0 || q < 0 || !(p->gm & MODE_GAME))
         return;
 
-    if (g_survivalMode && q == QUOTE_DEAD)  // (Survival's own prompt says how to come back)
+    if (g_survivalMode && (q & ~MAXQUOTES) == QUOTE_DEAD)  // (Survival's own prompt says how to come back)
         return;
 
     if (q & MAXQUOTES)
