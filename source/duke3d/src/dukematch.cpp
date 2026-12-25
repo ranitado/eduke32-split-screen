@@ -4213,7 +4213,7 @@ void DukeMatch_DrawScoreboard(void)
         Bsnprintf(text, sizeof(text), "Next: %s", DukeMatch_LevelName(DukeMatch_NextLevel(g_redSplitDukeMatchLevel)));
         minitext(52, y + 4, text, 0, orient);
         if (s_matchOverTics > REALGAMETICSPERSEC * 3)
-            minitext(170, y + 4, "Fire to continue", 0, orient);
+            minitext(206, y + 4, "Fire to continue", 0, orient);
     }
     else if (g_redSplitDukeMatchType == DM_TYPE_TIMELIMIT && g_redSplitDukeMatchLimit > 0)
     {
