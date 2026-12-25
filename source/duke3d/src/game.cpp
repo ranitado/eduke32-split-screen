@@ -568,7 +568,8 @@ void G_GameExit(const char *msg)
 
     if (!g_quickExit)
     {
-        if (VM_OnEventWithReturn(EVENT_EXITGAMESCREEN, g_player[myconnectindex].ps->i, myconnectindex, 0) == 0 &&
+        // (A Duke Match has its own scoreboard; the page of totals has no room for its bots.)
+        if (VM_OnEventWithReturn(EVENT_EXITGAMESCREEN, g_player[myconnectindex].ps->i, myconnectindex, 0) == 0 && !g_dukeMatchMode &&
            g_mostConcurrentPlayers > 1 && g_player[myconnectindex].ps->gm & MODE_GAME && GTFLAGS(GAMETYPE_SCORESHEET) && msg == nullptr)
         {
             G_BonusScreen(1);
