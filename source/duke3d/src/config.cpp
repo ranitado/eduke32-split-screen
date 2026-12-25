@@ -1422,24 +1422,14 @@ static void CONFIG_ReadSplitScreenInputs(void)
     if (version >= SPLITSCREEN_INPUT_CONFIG_VERSION)
         return;
 
-    // An older version's file, put right once. Those versions saved a keyboard for any player whose pad was off.
-    auto const sameInputs = [&inputs](int32_t const input1, int32_t const input2, int32_t const input3, int32_t const input4)
-    {
-        return inputs[0] == input1 && inputs[1] == input2 && inputs[2] == input3 && inputs[3] == input4;
-    };
-
-    if (I_ConsoleInputRules())
-    {
-        if (G_GetSplitScreenInputGamepadIndex(inputs[0]) < 0
-            || sameInputs(SPLITSCREEN_INPUT_GAMEPAD1, SPLITSCREEN_INPUT_GAMEPAD2, SPLITSCREEN_INPUT_GAMEPAD3, SPLITSCREEN_INPUT_GAMEPAD4))
-            CONFIG_SetDefaultSplitScreenInputs();
-    }
-    else if (sameInputs(SPLITSCREEN_INPUT_KEYBOARD_MOUSE, SPLITSCREEN_INPUT_GAMEPAD1, SPLITSCREEN_INPUT_GAMEPAD2, SPLITSCREEN_INPUT_GAMEPAD3))
-        CONFIG_SetDefaultSplitScreenInputs();
+    // An older version's file, put right once. Those versions saved a keyboard for any player whose pad was off,
+    // and changed only some of their fixed pads: the second pad would come in as player 3.
+    if (I_ConsoleInputRules() && G_GetSplitScreenInputGamepadIndex(inputs[0]) < 0)
+        inputs[0] = SPLITSCREEN_INPUT_GAMEPAD1;
 
     for (int i = 0; i < MAXSPLITSCREENCONTROLLERS; ++i)
         if (inputs[i] == SPLITSCREEN_INPUT_GAMEPAD5  // "None" in v0.5, and there was no fifth pad before
-            || (i > 0 && I_ConsoleInputRules() && inputs[i] == SPLITSCREEN_INPUT_KEYBOARD_MOUSE))
+            || (i > 0 && (I_ConsoleInputRules() || inputs[i] == SPLITSCREEN_INPUT_GAMEPAD1 + i - 1)))
             inputs[i] = SPLITSCREEN_INPUT_NONE;
 }
 
