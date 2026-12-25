@@ -574,7 +574,9 @@ void Survival_DrawHud(int32_t const playerNum, int32_t const x, int32_t const y,
     // The wave, what is left of it and the lives: top right, under the pickup messages' line.
     char lines[5][32];
     int32_t const lineCount = Survival_HudLines(playerNum, lines, 5);
-    float const cornerH = v.unit * 4.f, cornerStep = cornerH * 1.45f, cornerY = y + height * 0.065f, cornerX = x + width - v.unit * 3.f;
+    // (That line starts 14 pixels down at any size, G_PrintGameQuotesInViewport.)
+    float const cornerH = v.unit * 4.f, cornerStep = cornerH * 1.45f, cornerX = x + width - v.unit * 3.f;
+    float const cornerY = y + max(height * 0.065f, 14.f + height * 0.05f);
 
     if (Survival_PlayerParked(playerNum))
         Hud_Rect(x, y, width, height, 100);
