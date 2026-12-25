@@ -1020,6 +1020,7 @@ static int32_t Sv_PrevWall(int32_t const sectNum, int32_t const wallNum)
 }
 
 static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int32_t const wallNum);
+static int32_t Sv_RoomBlocked(int32_t cls, int32_t sectNum);
 
 // How far a point is from a wall, measured as clipmove does: it grows a wall by a square box (its
 // clip distance along x and along y), so this is the largest of the two, not a straight line.
@@ -1354,8 +1355,8 @@ static int32_t Sv_EdgePassable(int32_t const cls, int32_t const fromSect, int32_
             return 0;
 
         // Posts or crates standing across the opening (Piracy's balcony, sector 117) leave
-        // no way through it for this body.
-        if (Sv_OpeningBlocked(cls, fromSect, wallNum))
+        // no way through it for this body (into the room the player is in: they come to its way in).
+        if (toSect != s_lowRootSect && Sv_OpeningBlocked(cls, fromSect, wallNum))
             return 0;
 
         // The edge of the water a player swims in: only from a low shore (a ledge high above it
@@ -1984,7 +1985,8 @@ static void Sv_BuildFlowField(int32_t const playerNum, int32_t const cls)
 
     // A player in the water: walkers may take the last step to its edge (they stop there).
     // A player crawling where this class can't stand (Castle's vent, sector 69), or somewhere too
-    // narrow for its middle (Sv_FindTightSectors): the same, at the way in. Not once they have
+    // narrow for its middle (Sv_FindTightSectors), or past a thing it can't get round
+    // (Sv_RoomBlocked): the same, at the way in. Not once they have
     // waited a minute for them while another player is out (s_outOfReach): then there is no way
     // to them.
     int32_t const waterRoot = (unsigned)rootSect < (unsigned)numsectors && sector[rootSect].lotag == ST_1_ABOVE_WATER;
@@ -1995,7 +1997,8 @@ static void Sv_BuildFlowField(int32_t const playerNum, int32_t const cls)
     {
         SvClassInfo_t const &ci = s_classInfo[cls];
         int32_t const gap = getflorzofslope(rootSect, rootPos.x, rootPos.y) - getceilzofslope(rootSect, rootPos.x, rootPos.y);
-        lowRoot = gap < (ci.fly ? 2 * ci.halfH + 256 : ci.halfH + 1024 + 256) || ((s_tight[rootSect] & (ci.fly ? SV_TIGHT_FLY : SV_TIGHT_WALK)) && cls != SV_CLASS_BIG);
+        lowRoot = gap < (ci.fly ? 2 * ci.halfH + 256 : ci.halfH + 1024 + 256) || ((s_tight[rootSect] & (ci.fly ? SV_TIGHT_FLY : SV_TIGHT_WALK)) && cls != SV_CLASS_BIG)
+                  || (!ci.fly && Sv_RoomBlocked(cls, rootSect));
         if (lowRoot && !s_outOfReach[playerNum])
             s_lowRootSect = rootSect;
     }
@@ -5060,6 +5063,18 @@ static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int3
     return 1;
 }
 
+// Things stand across every way into this sector (Duke-Burger's cell 69, where a player squeezes in
+// past what hangs there).
+static int32_t Sv_RoomBlocked(int32_t const cls, int32_t const sectNum)
+{
+    if (s_blockerCount[sectNum] == 0)
+        return 0;
+    for (int32_t w = sector[sectNum].wallptr, end = w + sector[sectNum].wallnum; w < end; ++w)
+        if (wall[w].nextsector >= 0 && !(wall[w].cstat & 1) && !Sv_OpeningBlocked(cls, wall[w].nextsector, wall[w].nextwall))
+            return 0;
+    return 1;
+}
+
 // Sectors where the middle of a walker, a jumper or a flyer fits nowhere: anywhere in them it would
 // be nearer than its radius (its clip distance in A_MoveSprite) to a wall that stops it (a white
 // wall, a blocking one: glass, a fence, or a step up too high but for a flyer), of that sector or
@@ -5264,7 +5279,8 @@ static void Sv_FindDecks(void)
         for (int32_t w = sector[s].wallptr, end = w + sector[s].wallnum; w < end && s_deckWallCount < SV_MAX_DECK_WALLS; ++w)
         {
             int32_t const n = wall[w].nextsector;
-            if ((unsigned)n >= (unsigned)numsectors || s_deckZ[n] != INT32_MIN || (unsigned)wall[w].nextwall >= (unsigned)numwalls)
+            if ((unsigned)n >= (unsigned)numsectors || s_deckZ[n] != INT32_MIN || (unsigned)wall[w].nextwall >= (unsigned)numwalls
+                || (wall[wall[w].nextwall].cstat & 1))  // (a wall that blocks is no way onto it: the shelf in Duke-Burger's cell)
                 continue;
             vec2_t const mid = Sv_WallMid(w);
             if (klabs(getflorzofslope(n, mid.x, mid.y) - s_deckZ[s]) > step)
