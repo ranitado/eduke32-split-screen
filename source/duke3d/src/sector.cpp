@@ -1517,7 +1517,7 @@ int P_ActivateSwitch(int playerNum, int wallOrSprite, int switchType)
                             break;
 
                         case SE_21_DROP_FLOOR:
-                            P_DoQuote(QUOTE_ACTIVATED, g_player[screenpeek].ps);
+                            P_DoQuote(QUOTE_ACTIVATED, g_player[playerNum].ps);
                             break;
                     }
                 }

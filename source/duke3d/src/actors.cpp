@@ -1301,6 +1301,14 @@ static FORCE_INLINE int G_FindExplosionInSector(int const sectNum)
     return -1;
 }
 
+// For what happens without a known player behind it: everybody at the split screen reads it.
+static void P_DoQuoteForAll(int const quoteNum)
+{
+    for (int TRAVERSE_CONNECT(playerNum))
+        if (playerNum == myconnectindex || G_HaveSplitScreen())
+            P_DoQuote(quoteNum, g_player[playerNum].ps);
+}
+
 static FORCE_INLINE void P_Nudge(int playerNum, int spriteNum, int shiftLeft)
 {
     g_player[playerNum].ps->vel.x += actor[spriteNum].htextra * (sintable[(actor[spriteNum].htang + 512) & 2047]) << shiftLeft;
@@ -1691,6 +1699,20 @@ next_sprite:
     }
 }
 
+// Split-screen shares one sound output: what counts is the nearest of the local players.
+static int A_GetListenerDist(void const *pSprite, int32_t (*distFunc)(void const *, void const *))
+{
+    int listenerDist = distFunc(&sprite[g_player[screenpeek].ps->i], pSprite);
+
+    if (G_HaveSplitScreen())
+    {
+        for (int TRAVERSE_CONNECT(playerNum))
+            listenerDist = min<int>(listenerDist, distFunc(&sprite[g_player[playerNum].ps->i], pSprite));
+    }
+
+    return listenerDist;
+}
+
 ACTOR_STATIC void G_MoveFX(void)
 {
     int spriteNum = headspritestat[STAT_FX];
@@ -1716,7 +1738,6 @@ ACTOR_STATIC void G_MoveFX(void)
         case MUSICANDSFX__:
         {
             int32_t const spriteHitag = (uint16_t)pSprite->hitag;
-            auto const    pPlayer     = g_player[screenpeek].ps;
 
             if (T2(spriteNum) != ud.config.SoundToggle)
             {
@@ -1727,16 +1748,7 @@ ACTOR_STATIC void G_MoveFX(void)
 
             if (pSprite->lotag >= 1000 && pSprite->lotag < 2000)
             {
-                int32_t playerDist = ldist(&sprite[pPlayer->i], pSprite);
-
-#ifdef SPLITSCREEN_MOD_HACKS
-                if (g_fakeMultiMode==2)
-                {
-                    // HACK for splitscreen mod
-                    int32_t otherdist = ldist(&sprite[g_player[1].ps->i],pSprite);
-                    playerDist = min(playerDist, otherdist);
-                }
-#endif
+                int32_t const playerDist = A_GetListenerDist(pSprite, ldist);
 
                 if (playerDist < spriteHitag && T1(spriteNum) == 0)
                 {
@@ -1755,16 +1767,7 @@ ACTOR_STATIC void G_MoveFX(void)
             {
                 if (g_sounds[pSprite->lotag]->flags & SF_MSFX)
                 {
-                    int playerDist = dist(&sprite[pPlayer->i], pSprite);
-
-#ifdef SPLITSCREEN_MOD_HACKS
-                    if (g_fakeMultiMode==2)
-                    {
-                        // HACK for splitscreen mod
-                        int32_t otherdist = dist(&sprite[g_player[1].ps->i],pSprite);
-                        playerDist = min(playerDist, otherdist);
-                    }
-#endif
+                    int const playerDist = A_GetListenerDist(pSprite, dist);
 
                     if (playerDist < spriteHitag && T1(spriteNum) == 0 && FX_VoiceAvailable(g_sounds[pSprite->lotag]->priority-1))
                     {
@@ -1777,7 +1780,7 @@ ACTOR_STATIC void G_MoveFX(void)
 
                             for (SPRITES_OF(STAT_FX, j))
                                 if (j != spriteNum && S_IsAmbientSFX(j) && actor[j].t_data[0] == 1 &&
-                                        dist(&sprite[j], &sprite[pPlayer->i]) > playerDist)
+                                        A_GetListenerDist(&sprite[j], dist) > playerDist)
                                 {
                                     S_StopEnvSound(sprite[j].lotag,j);
                                     break;
@@ -1811,10 +1814,11 @@ ACTOR_STATIC void G_MoveFX(void)
                     else
                     {
                         for (int TRAVERSE_CONNECT(playerNum))
-                            if (playerNum == myconnectindex && g_player[playerNum].ps->cursectnum == pSprite->sectnum)
+                            if ((playerNum == myconnectindex || G_HaveSplitScreen()) && g_player[playerNum].ps->cursectnum == pSprite->sectnum)
                             {
                                 S_PlaySound(pSprite->lotag + (unsigned)g_globalRandom % (pSprite->hitag+1));
                                 T5(spriteNum) = GAMETICSPERSEC*40 + g_globalRandom%(GAMETICSPERSEC*40);
+                                break;
                             }
                     }
                 }
@@ -3826,7 +3830,7 @@ static int P_Submerge(int const playerNum, DukePlayer_t * const pPlayer, int con
         && (TEST_SYNC_KEY(g_player[playerNum].input.bits, SK_CROUCH) || pPlayer->vel.z > 2048))
     //        if( onfloorz && sectlotag == 1 && ps->pos.z > (sector[sect].floorz-(6<<8)) )
     {
-        if (screenpeek == playerNum)
+        if (screenpeek == playerNum && !G_HaveSplitScreen())  // the other players' sounds go on
         {
             FX_StopAllSounds();
             S_ClearSoundLocks();
@@ -3856,7 +3860,7 @@ static int P_Emerge(int const playerNum, DukePlayer_t * const pPlayer, int const
 //        if (onfloorz && sectlotag == 2 && ps->pos.z <= sector[sect].ceilingz /*&& ps->vel.z == 0*/)
     {
 //        if( sprite[j].extra <= 0) break;
-        if (screenpeek == playerNum)
+        if (screenpeek == playerNum && !G_HaveSplitScreen())
         {
             FX_StopAllSounds();
             S_ClearSoundLocks();
@@ -4703,7 +4707,8 @@ ACTOR_STATIC void G_MoveActors(void)
                     int const newSprite = A_Spawn(spriteNum, EXPLOSION2);
                     A_PlaySound(LASERTRIP_EXPLODE, newSprite);
                     A_Spawn(spriteNum, PIGCOP);
-                    P_AddKills(g_player[myconnectindex].ps, 1);
+                    int const killer = actor[spriteNum].htowner;
+                    P_AddKills(g_player[(unsigned)killer < MAXSPRITES && sprite[killer].picnum == APLAYER ? P_Get(killer) : myconnectindex].ps, 1);
                     DELETE_SPRITE_AND_CONTINUE(spriteNum);
                 }
 
@@ -7192,7 +7197,7 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
                 if (++pData[3] == 5)
                 {
                     pSprite->zvel += 1024;
-                    P_DoQuote(QUOTE_WASTED, g_player[myconnectindex].ps);
+                    P_DoQuoteForAll(QUOTE_WASTED);
                 }
             }
 
@@ -7935,7 +7940,7 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
             {
                 if (G_FindExplosionInSector(pSprite->sectnum) >= 0)
                 {
-                    P_DoQuote(QUOTE_UNLOCKED, g_player[myconnectindex].ps);
+                    P_DoQuoteForAll(QUOTE_UNLOCKED);
 
                     for (SPRITES_OF(STAT_EFFECTOR, l))
                     {
