@@ -771,8 +771,6 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
     // Openings too narrow for a player (164 units each way from its center). An opening can be
     // made of several red walls in a row; a short one between solid walls is too narrow.
     int32_t const wallLen = FindDistance2D(wall[w->point2].x - w->x, wall[w->point2].y - w->y);
-    if (wallLen < 96)
-        return 0;
     if (wallLen < 340)
     {
         int32_t prev = wallNum - 1;
@@ -2641,7 +2639,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
         if (swingingDoorDist < 1000 && !doorMoves && klabs(G_GetAngleDelta(facing, moveAng)) < 200 && ++b.openTimer >= 6)
         {
             out->bits |= BIT(SK_OPEN);
-            b.openTimer = 0;
+            b.openTimer = -DukeBot_RandRange(8);  // two bots at a door would open and close it in the same tic
         }
         if (swingingDoorDist < 800)
             speed = 0;
@@ -2755,7 +2753,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
         }
 
         // Fight movement: keep the weapon's distance and strafe, unless we are going for an item.
-        if (!shrunk && !targetShrunk && !targetFrozen && (b.goalKind != BOTGOAL_ITEM || !DukeBot_HealthLow(ps)))
+        if (!shrunk && !targetShrunk && !targetFrozen && (b.goalKind != BOTGOAL_ITEM || (!DukeBot_HealthLow(ps) && DukeBot_ArmedWell(ps))))
         {
             if (--b.strafeTimer <= 0)
             {
@@ -2865,7 +2863,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
             if (!moving && !open && klabs(G_GetAngleDelta(facing, stepPointAng)) < 200 && ++b.openTimer >= 6)
             {
                 out->bits |= BIT(SK_OPEN);
-                b.openTimer = 0;
+                b.openTimer = -DukeBot_RandRange(8);
             }
             if (toStep < 300)
                 speed /= 3;
