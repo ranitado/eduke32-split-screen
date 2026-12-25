@@ -106,6 +106,10 @@ void I_PollInputDevices(void)
             CONTROL_LastSeenInput = LastSeenInput::Joystick;
         }
 
+        // A console sends the pads only to the app in front, so it is, even if the system didn't say so.
+        if (g_gamepadNewButtons[gamepadIndex] && I_ConsoleInputRules())
+            appactive = 1;
+
         if (g_gamepadNewButtons[gamepadIndex] & ((1u << CONTROLLER_BUTTON_A) | (1u << CONTROLLER_BUTTON_START)))
         {
             g_startingInput = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;

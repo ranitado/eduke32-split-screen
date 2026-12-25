@@ -1124,7 +1124,7 @@ static void G_PauseGame(bool const pause)
 }
 
 // When a player's controller goes off the game waits until that player has an input again. START, the Pause key or the
-// pause menu go on without it.
+// pause menu go on without it. On a console it also waits while the system's own guide is open and has the controllers.
 static void G_UpdateMissingInputPause(void)
 {
     uint32_t const playerMask = G_GetActiveSplitScreenPlayerMask();
@@ -1133,7 +1133,7 @@ static void G_UpdateMissingInputPause(void)
         if ((playerMask & (1u << playerNum)) && !G_SplitScreenPlayerNeedsInput(playerNum))
             playersWithInput |= 1u << playerNum;
 
-    bool const inputLost = (g_playersWithInput & playerMask & ~playersWithInput) != 0;
+    bool const inputLost = (g_playersWithInput & playerMask & ~playersWithInput) != 0 || (I_ConsoleInputRules() && !appactive);
 
     if (g_missingInputPause)
     {

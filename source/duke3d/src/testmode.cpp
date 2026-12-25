@@ -50,6 +50,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //       axes: lx ly rx ry lt rt (or SDL's names); up and left are negative
 //   testkey press|hold|release <key> [ms]        SDL key names, "_" for a space: Return, Left_Ctrl
 //   testmouse press|hold|release <left|right|middle> [ms], testmouse move <x> <y>, testmouse wheel up|down
+//   testfocus <0|1>                              the window loses or gets the focus (a console's guide opens)
 //   teststate                                    the game, every player and every pad, one line each
 //   testmenu                                     the open menu's entries and their values
 //   testshot [name]                              a screenshot now
@@ -766,6 +767,15 @@ static char const *Test_PadId(int32_t const instance)
     return buf;
 }
 
+static int osdcmd_testfocus(osdcmdptr_t parm)
+{
+    if (parm->numparms != 1)
+        return OSDCMD_SHOWHELP;
+
+    appactive = Batoi(parm->parms[0]) != 0;
+    return OSDCMD_OK;
+}
+
 static int osdcmd_teststate(osdcmdptr_t UNUSED(parm))
 {
     UNREFERENCED_CONST_PARAMETER(parm);
@@ -1004,6 +1014,7 @@ void Test_InitInput(void)
     OSD_RegisterFunction("testkey", "testkey press|hold|release <key> [ms]", osdcmd_testkey);
     OSD_RegisterFunction("testmouse", "testmouse press|hold|release <button> [ms], move <x> <y>, wheel up|down", osdcmd_testmouse);
 #endif
+    OSD_RegisterFunction("testfocus", "testfocus <0|1>: the window loses or gets the focus", osdcmd_testfocus);
     OSD_RegisterFunction("teststate", "teststate: logs the state of the game, the players and the pads", osdcmd_teststate);
     OSD_RegisterFunction("testmenu", "testmenu: logs the open menu's entries", osdcmd_testmenu);
     OSD_RegisterFunction("testshot", "testshot [name]: takes a screenshot", osdcmd_testshot);
