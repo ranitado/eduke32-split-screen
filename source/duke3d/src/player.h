@@ -395,6 +395,7 @@ void P_AddAmmo(DukePlayer_t * pPlayer, int weaponNum, int addAmount);
 void    P_AddWeapon(DukePlayer_t *pPlayer, int weaponNum, int switchWeapon);
 void    P_AddForceFeedbackForPlayer(int32_t playerNum, int lo, int hi, int time);
 void    P_CheckWeapon(DukePlayer_t *pPlayer);
+bool    G_IsLiveLocalGame(void);
 void    P_DisplayScuba(void);
 void    P_DisplayWeapon(void);
 void P_DropWeapon(int playerNum);

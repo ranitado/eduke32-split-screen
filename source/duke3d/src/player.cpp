@@ -4156,6 +4156,12 @@ void P_SelectNextInvItem(DukePlayer_t *pPlayer)
         pPlayer->inven_icon = ICON_NONE;
 }
 
+// Neither a demo nor a network game: those must go on exactly as they were recorded or sent.
+bool G_IsLiveLocalGame(void)
+{
+    return ud.recstat == 0 && !g_netServer && !g_netClient;
+}
+
 void P_CheckWeapon(DukePlayer_t *pPlayer)
 {
     if (pPlayer->reloading || (unsigned)pPlayer->curr_weapon >= MAX_WEAPONS)
@@ -4165,14 +4171,24 @@ void P_CheckWeapon(DukePlayer_t *pPlayer)
 
     if (pPlayer->wantweaponfire >= 0)
     {
+        // The shot goes on to its end first, unless it was the last one.
+        if (G_IsLiveLocalGame() && pPlayer->kickback_pic > 0 && pPlayer->ammo_amount[pPlayer->curr_weapon] > 0)
+            return;
+
         weaponNum = pPlayer->wantweaponfire;
         pPlayer->wantweaponfire = -1;
 
         if (weaponNum == pPlayer->curr_weapon)
             return;
 
-        if ((pPlayer->gotweapon & (1<<weaponNum)) && pPlayer->ammo_amount[weaponNum] > 0)
+        if ((pPlayer->gotweapon & (1<<weaponNum))
+            && (pPlayer->ammo_amount[weaponNum] > 0 || weaponNum == KNEE_WEAPON || weaponNum == HANDREMOTE_WEAPON))
         {
+            if (weaponNum == SHRINKER_WEAPON || weaponNum == FREEZE_WEAPON)
+                pPlayer->subweapon &= ~(1 << (weaponNum == SHRINKER_WEAPON ? GROW_WEAPON : FLAMETHROWER_WEAPON));
+            else if (weaponNum == GROW_WEAPON || weaponNum == FLAMETHROWER_WEAPON)
+                pPlayer->subweapon |= (1 << weaponNum);
+
             P_AddWeapon(pPlayer, weaponNum, 1);
             return;
         }
@@ -4649,6 +4665,10 @@ static void P_ProcessWeapon(int playerNum)
         pPlayer->rapid_fire_hold = 0;
     }
 
+    // A weapon asked for during a shot comes now, before the next one.
+    if (pPlayer->wantweaponfire >= 0 && *weaponFrame == 0 && G_IsLiveLocalGame())
+        P_CheckWeapon(pPlayer);
+
     bool const doFire    = (playerBits & BIT(SK_FIRE) && (*weaponFrame) == 0);
     bool const doAltFire = g_player[playerNum].input.extbits & BIT(EK_ALT_FIRE);
     bool startFiring     = false;
@@ -4919,6 +4939,9 @@ static void P_ProcessWeapon(int playerNum)
             // the basic weapon...
             (*weaponFrame)++;
 
+            // with a weapon change waiting, a burst ends as if fire was let go
+            bool const keepFiring = TEST_SYNC_KEY(playerBits, SK_FIRE) && pPlayer->wantweaponfire < 0;
+
             if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_CHECKATRELOAD)
             {
                 if (PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == TRIPBOMB_WEAPON)
@@ -4991,7 +5014,7 @@ static void P_ProcessWeapon(int playerNum)
                     if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_AUTOMATIC &&
                             (PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike)==KNEE_WEAPON || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                     {
-                        if (TEST_SYNC_KEY(playerBits, SK_FIRE))
+                        if (keepFiring)
                         {
                             *weaponFrame =
                             (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RANDOMRESTART) ? 1 + (krand() & 3) : 1;
@@ -5004,7 +5027,7 @@ static void P_ProcessWeapon(int playerNum)
                         ((PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == KNEE_WEAPON)
                          || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                     {
-                        *weaponFrame = !!(TEST_SYNC_KEY(playerBits, SK_FIRE));
+                        *weaponFrame = keepFiring;
                     }
                 }
             }
@@ -5042,7 +5065,7 @@ static void P_ProcessWeapon(int playerNum)
                             }
                         }
 
-                        if (TEST_SYNC_KEY(playerBits, SK_FIRE) == 0 && !WW2GI && (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET))
+                        if (!keepFiring && !WW2GI && (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET))
                             *weaponFrame = PWEAPON(playerNum, pPlayer->curr_weapon, TotalTime);
 
                         if (PWEAPON(playerNum, pPlayer->curr_weapon, Flags) & WEAPON_RESET
@@ -5051,7 +5074,7 @@ static void P_ProcessWeapon(int playerNum)
                             && ((PWEAPON(playerNum, pPlayer->curr_weapon, WorksLike) == KNEE_WEAPON)
                                 || pPlayer->ammo_amount[pPlayer->curr_weapon] > 0))
                         {
-                            *weaponFrame = !!(TEST_SYNC_KEY(playerBits, SK_FIRE));
+                            *weaponFrame = keepFiring;
                         }
                     }
                     else

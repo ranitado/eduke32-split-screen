@@ -947,7 +947,13 @@ static void P_AddWeaponMaybeSwitch(DukePlayer_t * const ps, int const weaponNum)
 
     int const weaponSwitch = ps->weaponswitch;
 
-    if ((weaponSwitch & (1|4)) == (1|4))
+    // A weapon walked over while firing doesn't take the place of the one in hand.
+    if (TEST_SYNC_KEY(g_player[playerNum].input.bits, SK_FIRE) && ps->ammo_amount[ps->curr_weapon] > 0
+        && PWEAPON(playerNum, ps->curr_weapon, WorksLike) != KNEE_WEAPON && G_IsLiveLocalGame())
+    {
+        P_AddWeapon(ps, weaponNum, 0);
+    }
+    else if ((weaponSwitch & (1|4)) == (1|4))
     {
         int       new_wchoice  = -1;
         int       curr_wchoice = -1;
