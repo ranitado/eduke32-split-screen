@@ -5061,10 +5061,16 @@ void G_PrintCurrentMusic(void)
     P_DoQuote(QUOTE_MUSIC, g_player[myconnectindex].ps);
 }
 
+static int32_t G_GetKeyboardMouseInputPlayer(void);
+
 void G_HandleLocalKeys(void)
 {
 //    CONTROL_ProcessBinds();
     auto &myplayer = *g_player[myconnectindex].ps;
+
+    // The map keys are for the player with the keyboard.
+    int32_t const keyboardPlayer = G_GetKeyboardMouseInputPlayer();
+    int32_t const mapPlayer = keyboardPlayer >= 0 ? keyboardPlayer : myconnectindex;
 
     if (ud.recstat == 2 || (myplayer.gm & MODE_MENU) == MODE_MENU)
     {
@@ -5083,7 +5089,7 @@ void G_HandleLocalKeys(void)
         }
     }
 
-    if (!ALT_IS_PRESSED && ud.overhead_on == 0 && (myplayer.gm & MODE_TYPE) == 0)
+    if (!ALT_IS_PRESSED && G_GetAutomapMode(mapPlayer) == 0 && (myplayer.gm & MODE_TYPE) == 0)
     {
         if (BUTTON(gamefunc_Enlarge_Screen))
         {
@@ -5164,7 +5170,7 @@ void G_HandleLocalKeys(void)
         P_DoQuote(QUOTE_CROSSHAIR_OFF-ud.crosshair, &myplayer);
     }
 
-    if (ud.overhead_on && BUTTON(gamefunc_Map_Follow_Mode))
+    if (ud.overhead_on && mapPlayer == myconnectindex && BUTTON(gamefunc_Map_Follow_Mode))
     {
         CONTROL_ClearButton(gamefunc_Map_Follow_Mode);
         ud.scrollmode = 1-ud.scrollmode;
@@ -5568,18 +5574,19 @@ FAKE_F3:
             }
         }
 
-        if (ud.overhead_on != 0)
+        if (G_GetAutomapMode(mapPlayer) != 0)
         {
+            auto &zoom = g_player[mapPlayer].ps->zoom;
             int const timerOffset = ((int) totalclock - nonsharedtimer);
             nonsharedtimer += timerOffset;
 
             if (BUTTON(gamefunc_Enlarge_Screen))
-                myplayer.zoom += mulscale6(timerOffset, max<int>(myplayer.zoom, 256));
+                zoom += mulscale6(timerOffset, max<int>(zoom, 256));
 
             if (BUTTON(gamefunc_Shrink_Screen))
-                myplayer.zoom -= mulscale6(timerOffset, max<int>(myplayer.zoom, 256));
+                zoom -= mulscale6(timerOffset, max<int>(zoom, 256));
 
-            myplayer.zoom = clamp(myplayer.zoom, 48, 2048);
+            zoom = clamp(zoom, 48, 2048);
         }
     }
 
@@ -5601,7 +5608,7 @@ FAKE_F3:
     if (BUTTON(gamefunc_Map))
     {
         CONTROL_ClearButton(gamefunc_Map);
-        G_ToggleAutomap(myconnectindex);
+        G_ToggleAutomap(mapPlayer);
 
 #ifdef __ANDROID__
         if (ud.overhead_on == 1)
