@@ -5408,11 +5408,15 @@ static int32_t Sv_WalkClear(int32_t const cls, int32_t const sectNum, vec2_t con
     int32_t const startWall = sector[sectNum].wallptr;
     int32_t const endWall = startWall + sector[sectNum].wallnum;
     vec2_t const ends[2] = { a, b };
+    int32_t const minX = min(a.x, b.x) - 2 * clearance, maxX = max(a.x, b.x) + 2 * clearance;
+    int32_t const minY = min(a.y, b.y) - 2 * clearance, maxY = max(a.y, b.y) + 2 * clearance;
 
     for (int32_t w = startWall; w < endWall; ++w)
     {
         vec2_t const c = { wall[w].x, wall[w].y };
         vec2_t const d = { wall[wall[w].point2].x, wall[wall[w].point2].y };
+        if (max(c.x, d.x) < minX || min(c.x, d.x) > maxX || max(c.y, d.y) < minY || min(c.y, d.y) > maxY)
+            continue;  // too far off the walk to matter
         if (!Sv_WallBlocksWay(cls, sectNum, w, playerNum) && !Sv_HighLedge(cls, sectNum, w, ends))
         {
             int32_t const next = wall[w].nextsector;
@@ -5455,12 +5459,9 @@ static int32_t Sv_RoomAt(int32_t const cls, int32_t const sectNum, vec2_t const 
     int32_t const endWall = startWall + sector[sectNum].wallnum;
 
     for (int32_t w = startWall; w < endWall; ++w)
-    {
-        if (!Sv_WallBlocks(cls, sectNum, w))
-            continue;
-        if (Sv_PointSegmentDist(p.x, p.y, wall[w].x, wall[w].y, wall[wall[w].point2].x, wall[wall[w].point2].y) < clearance)
+        if (Sv_PointSegmentDist(p.x, p.y, wall[w].x, wall[w].y, wall[wall[w].point2].x, wall[wall[w].point2].y) < clearance
+            && Sv_WallBlocks(cls, sectNum, w))
             return 0;
-    }
     return !Sv_InBlocker(sectNum, p, clearance);
 }
 
