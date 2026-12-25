@@ -6262,7 +6262,9 @@ RECHECK:
         {
             pPlayer->knee_incs      = 0;
             pPlayer->holster_weapon = 0;
-            pPlayer->weapon_pos     = klabs(pPlayer->weapon_pos);
+            // A weapon change that started during the stomp keeps going down: only WEAPON_POS_LOWER clears last_weapon.
+            if (pPlayer->last_weapon < 0)
+                pPlayer->weapon_pos = klabs(pPlayer->weapon_pos);
 
             if (pPlayer->actorsqu >= 0 && sprite[pPlayer->actorsqu].statnum != MAXSTATUS &&
                 dist(&sprite[pPlayer->i], &sprite[pPlayer->actorsqu]) < 1400)
