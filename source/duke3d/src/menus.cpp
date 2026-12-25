@@ -9807,7 +9807,7 @@ void Menu_Close(uint8_t playerID)
         gm &= ~MODE_MENU;
         mouseLockToWindow(1);
 
-        if ((!g_netServer && (ud.multimode < 2 || G_HaveSplitScreen())) && ud.recstat != 2)
+        if ((!g_netServer && (ud.multimode < 2 || G_HaveSplitScreen() || g_dukeMatchMode)) && ud.recstat != 2)
         {
             ready2send = 1;
             totalclock = ototalclock;
