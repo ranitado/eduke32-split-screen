@@ -557,7 +557,8 @@ void Survival_DrawHud(int32_t const playerNum, int32_t const x, int32_t const y,
     // The centre message: in a split view under the crosshair, full screen well above it. Over a down
     // player's camera: off the Duke it shows.
     char line1[40], line2[40];
-    int32_t const banner = !underMenu && Survival_HudBanner(playerNum, line1, line2, (int32_t)sizeof(line1));
+    int32_t const banner = !underMenu && !G_SplitScreenPlayerNeedsInput(playerNum)  // (the controller message is there)
+                           && Survival_HudBanner(playerNum, line1, line2, (int32_t)sizeof(line1));
     float line1H = v.unit * 5.5f, line2H = v.unit * 4.4f;
     float bannerY = y + height * (downCam == 2 ? 0.8f : downCam ? 0.48f : height > ydim * 3 / 4 && width > xdim * 3 / 4 ? 0.17f : 0.58f);
     float bannerW = 0.f;

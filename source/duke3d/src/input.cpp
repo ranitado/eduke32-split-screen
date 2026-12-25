@@ -106,6 +106,10 @@ void I_PollInputDevices(void)
             CONTROL_LastSeenInput = LastSeenInput::Joystick;
         }
 
+        // A console sends the pads only to the app in front, so it is, even if the system didn't say so.
+        if (g_gamepadNewButtons[gamepadIndex] && I_ConsoleInputRules())
+            appactive = 1;
+
         if (g_gamepadNewButtons[gamepadIndex] & ((1u << CONTROLLER_BUTTON_A) | (1u << CONTROLLER_BUTTON_START)))
         {
             g_startingInput = SPLITSCREEN_INPUT_GAMEPAD1 + gamepadIndex;
@@ -505,6 +509,28 @@ static void I_ClearMenuKeyboardMouseInput(void)
     // OS key repeat would otherwise recreate a fresh Escape press while held.
 }
 
+// The console's on-screen keyboard is open, or was a moment ago: the A that types a letter and the B that closes it
+// must not end the text field behind it.
+static bool I_ScreenKeyboardHasGamepads(void)
+{
+#ifdef EDUKE32_UWP
+    static uint32_t lastSeen;
+    static bool seen;
+    uint32_t const now = timerGetTicks();
+    SDL_Window * const window = SDL_GetKeyboardFocus();
+
+    if (SDL_IsTextInputActive() && (window == nullptr || SDL_IsScreenKeyboardShown(window)))
+    {
+        lastSeen = now;
+        seen = true;
+    }
+
+    return seen && now - lastSeen < 600;
+#else
+    return false;
+#endif
+}
+
 static UserInput *I_GetUserInput(void)
 {
     int32_t const inputClock = (int32_t)g_frameCounter;
@@ -518,7 +544,8 @@ static UserInput *I_GetUserInput(void)
 
     I_UpdateMenuPrimaryGamepadFromActivity();
 
-    CONTROL_SuppressJoystickInput = suppressControlJoystickInput;
+    bool const screenKeyboardHasGamepads = I_ScreenKeyboardHasGamepads();
+    CONTROL_SuppressJoystickInput = suppressControlJoystickInput || screenKeyboardHasGamepads;
     info = *CONTROL_GetUserInput(nullptr);
     CONTROL_SuppressJoystickInput = oldSuppressJoystickInput;
 
@@ -549,6 +576,8 @@ static UserInput *I_GetUserInput(void)
     direction heldDirection = dir_None;
     int32_t heldDirectionGamepadIndex = -1;
     uint32_t const buttons = I_GetAllowedMenuGamepadButtons(&heldDirection, &heldDirectionGamepadIndex);
+    if (screenKeyboardHasGamepads)
+        g_menuGamepadClearButtons = buttons;
     if (heldDirection == dir_None && restrictGamepadInput)
     {
         heldDirection = I_GetPrimaryControllerMenuDirectionFallback();
