@@ -1296,17 +1296,6 @@ static void VM_Fall(int const spriteNum, spritetype * const pSprite)
     pSprite->zvel = 0;
 }
 
-// Split-screen: a kill counts for the player who did it, not for the one nearest to the enemy.
-static DukePlayer_t *VM_GetPlayerForKill(void)
-{
-    int const killer = vm.pActor->htowner;
-
-    if (G_HaveSplitScreen() && (unsigned)killer < MAXSPRITES && sprite[killer].picnum == APLAYER)
-        return g_player[P_Get(killer)].ps;
-
-    return vm.pPlayer;
-}
-
 static int32_t VM_ResetPlayer(int const playerNum, int32_t vmFlags, int32_t const resetFlags)
 {
     //AddLog("resetplayer");
@@ -3923,7 +3912,7 @@ breakfor:
 
             vInstruction(CON_ADDKILLS):
                 insptr++;
-                P_AddKills(VM_GetPlayerForKill(), *insptr++);
+                P_AddKills(P_GetKiller(vm.spriteNum, vm.pPlayer), *insptr++);
                 vm.pActor->stayput = -1;
                 dispatch();
 

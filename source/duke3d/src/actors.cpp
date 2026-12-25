@@ -4711,8 +4711,7 @@ ACTOR_STATIC void G_MoveActors(void)
                     int const newSprite = A_Spawn(spriteNum, EXPLOSION2);
                     A_PlaySound(LASERTRIP_EXPLODE, newSprite);
                     A_Spawn(spriteNum, PIGCOP);
-                    int const killer = actor[spriteNum].htowner;
-                    P_AddKills(g_player[(unsigned)killer < MAXSPRITES && sprite[killer].picnum == APLAYER ? P_Get(killer) : myconnectindex].ps, 1);
+                    P_AddKills(P_GetKiller(spriteNum, g_player[myconnectindex].ps), 1);
                     DELETE_SPRITE_AND_CONTINUE(spriteNum);
                 }
 
@@ -4930,7 +4929,7 @@ ACTOR_STATIC void G_MoveActors(void)
                     if (damageTile == FREEZEBLAST)
                         goto next_sprite;
 
-                    P_AddKills(pPlayer, 1);
+                    P_AddKills(P_GetKiller(spriteNum, pPlayer), 1);
 
                     for (bssize_t j = 16; j >= 0; --j)
                     {
@@ -5076,7 +5075,7 @@ ACTOR_STATIC void G_MoveActors(void)
                     goto next_sprite;
                 }
 
-                P_AddKills(pPlayer, 1);
+                P_AddKills(P_GetKiller(spriteNum, pPlayer), 1);
 
                 if ((krand()&255) < 32)
                 {

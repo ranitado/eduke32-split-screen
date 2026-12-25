@@ -279,6 +279,17 @@ void P_AddKills(DukePlayer_t * const pPlayer, uint16_t kills)
     pPlayer->actors_killed += kills;
 }
 
+// Split-screen: a kill counts for the player who did it, not for the one nearest to the enemy.
+DukePlayer_t *P_GetKiller(int const spriteNum, DukePlayer_t * const pNearest)
+{
+    int const killer = actor[spriteNum].htowner;
+
+    if (G_HaveSplitScreen() && (unsigned)killer < MAXSPRITES && sprite[killer].picnum == APLAYER)
+        return g_player[P_Get(killer)].ps;
+
+    return pNearest;
+}
+
 void P_UpdateScreenPal(DukePlayer_t * const pPlayer)
 {
     int       inWater       = 0;
