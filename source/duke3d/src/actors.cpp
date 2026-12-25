@@ -1015,9 +1015,8 @@ void G_AddGameLight(int spriteNum, int sectNum, vec3_t const &offset, int lightR
     uspriteptr_t s = (uspriteptr_t )&sprite[spriteNum];
     auto pr_actor = &practor[spriteNum];
 
-    Bassert(sectNum != -1);
-
-    if (videoGetRenderMode() != REND_POLYMER || pr_lighting != 1)
+    // -1: a player outside the map, for one tic or with no clipping
+    if (sectNum < 0 || videoGetRenderMode() != REND_POLYMER || pr_lighting != 1)
         return;
 
     if (pr_actor->lightptr == NULL)
