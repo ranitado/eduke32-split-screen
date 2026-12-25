@@ -5366,6 +5366,12 @@ void G_HandleLocalKeys(void)
                 KB_ClearKeyDown(sc_F2);
 
 FAKE_F2:
+                if (g_dukeMatchMode)
+                {
+                    G_SavePlayerMaybeMulti(g_lastusersave);  // says that a match can't be saved
+                    return;
+                }
+
                 if (sprite[myplayer.i].extra <= 0)
                 {
                     P_DoQuote(QUOTE_SAVE_DEAD, &myplayer);

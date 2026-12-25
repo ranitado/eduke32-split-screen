@@ -54,7 +54,6 @@ extern int32_t g_dukeMatchLog;
 int32_t DukeMatch_HumanCount(void);
 int32_t DukeMatch_BotCount(void);
 int32_t DukeMatch_IsBot(int32_t playerNum);
-int32_t DukeMatch_BotsActive(void);
 int32_t DukeMatch_BotControlsPlayer(int32_t playerNum);
 
 // True for any local game with more than one player: split-screen humans, Duke Bots or both.

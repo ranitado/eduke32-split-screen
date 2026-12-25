@@ -73,14 +73,9 @@ int32_t DukeMatch_IsBot(int32_t const playerNum)
     return playerNum >= DUKEMATCH_FIRST_BOT && playerNum < DUKEMATCH_FIRST_BOT + DukeMatch_BotCount();
 }
 
-int32_t DukeMatch_BotsActive(void)
-{
-    return DukeMatch_BotCount() > 0 && numplayers < 2;
-}
-
 int32_t RedSplit_LocalMatch(void)
 {
-    return g_fakeMultiMode > 1 || DukeMatch_BotsActive();
+    return g_fakeMultiMode > 1 || (g_redSplitDukeMatchMode && numplayers < 2);
 }
 
 int32_t DukeMatch_BotControlsPlayer(int32_t const playerNum)
@@ -3350,7 +3345,7 @@ void DukeMatch_EndForMenu(char const *const reason)
     for (int32_t i = DUKEMATCH_FIRST_BOT; i < MAXPLAYERS; ++i)
     {
         g_player[i].playerquitflag = 0;
-        g_player[i].pcolor = 0;
+        g_player[i].pcolor = g_player[i].pteam = 0;
         g_player[i].user_name[0] = '\0';
         g_player[i].input = {};
         Bmemset(&inputfifo[0][i], 0, sizeof(input_t));

@@ -257,9 +257,8 @@ static void G_UpdateSplitScreenMultiplayerState(void)
     g_fakeMultiMode = (g_splitScreenActivePlayerCount > 1) ? g_splitScreenActivePlayerCount : 0;
 #endif
 
-    int32_t const botCount = DukeMatch_BotCount();
-    int32_t const localPlayerLimit = botCount > 0 ? DUKEMATCH_FIRST_BOT + botCount
-                                                  : max<int32_t>(g_splitScreenActivePlayerCount, G_GetHighestActiveSplitScreenPlayer() + 1);
+    int32_t const localPlayerLimit = g_dukeMatchMode ? DUKEMATCH_FIRST_BOT + DukeMatch_BotCount()
+                                                     : max<int32_t>(g_splitScreenActivePlayerCount, G_GetHighestActiveSplitScreenPlayer() + 1);
     ud.multimode = localPlayerLimit;
     g_mostConcurrentPlayers = localPlayerLimit;
 
