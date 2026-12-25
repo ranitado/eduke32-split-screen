@@ -27,6 +27,7 @@ as published by the Free Software Foundation.
 #include "screens.h"
 #include "savegame.h"
 #include "splitscreen.h"
+#include "splitscreen_input.h"
 #include "cmdline.h"
 #include "survival.h"
 #include "dukematch.h"
@@ -3297,8 +3298,7 @@ char const *DukeMatch_QuoteText(DukePlayer_t const *const ps, char const *const 
         case QUOTE_RESERVED2:
             return s_killText[playerNum];
         case QUOTE_DEAD:
-            // Open brings a dead player back; the game's own quote says it restarts the level.
-            return DukeMatch_CanRespawn(playerNum) ? "Press Open to respawn" : "";
+            return DukeMatch_CanRespawn(playerNum) ? text : "";
     }
     return text;
 }
@@ -3368,30 +3368,16 @@ void DukeMatch_EndForMenu(char const *const reason)
     ud.m_player_skill      = ud.player_skill      = s_savedRules.playerSkill;
 }
 
-// The scoreboard shows while a player holds BACK (if it is not set to something else), or a button or
-// key of Show Scoreboard or the map.
+// The scoreboard shows while a player holds the button or key of the map (BACK) or of Show Scoreboard.
 static void DukeMatch_UpdateScoreboardHeld(void)
 {
     Bmemset(s_scoreboardHeld, 0, sizeof(s_scoreboardHeld));
     s_scoreboardHeld[myconnectindex] = BUTTON(gamefunc_Show_Scoreboard) || BUTTON(gamefunc_Map);
 
     for (int32_t i = 0; i < DUKEMATCH_FIRST_BOT; ++i)
-    {
-        int32_t const gamepadIndex = G_IsSplitScreenPlayerActive(i) ? G_GetSplitScreenInputGamepadIndex(G_GetSplitScreenPlayerInput(i)) : -1;
-        gamepadstate_t state {};
-        if (gamepadIndex < 0 || gamepadIndex >= joyGetConnectedGamepadCount() || joyGetGamepadState(gamepadIndex, &state) != 0 || !state.connected)
-            continue;
-
-        auto const functions = i == 0 ? ud.config.JoystickFunctions : ud.config.SplitScreenJoystickFunctions[i - 1];
-        for (int32_t button = 0; button < MAXJOYBUTTONSANDHATS && button < 32; ++button)
-        {
-            int32_t const function = functions[button][0];
-            if ((state.buttons & (1u << button))
-                && (function == gamefunc_Show_Scoreboard
-                    || (button == CONTROLLER_BUTTON_BACK && (function == gamefunc_Map || (unsigned)function >= NUMGAMEFUNCTIONS))))
-                s_scoreboardHeld[i] = 1;
-        }
-    }
+        if (G_IsSplitScreenPlayerActive(i)
+            && (G_PlayerHoldsPadFunction(i, gamefunc_Map) || G_PlayerHoldsPadFunction(i, gamefunc_Show_Scoreboard)))
+            s_scoreboardHeld[i] = 1;
 }
 
 int32_t DukeMatch_ScoreboardVisible(void)

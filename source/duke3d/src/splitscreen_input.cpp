@@ -1514,6 +1514,52 @@ static void G_UpdateSplitScreenJoinInputs(void)
 
 } // namespace
 
+int32_t G_PlayerHoldsPadFunction(int32_t const playerNum, int32_t const gameFunction)
+{
+    int const gamepadIndex = G_GetGamepadIndexForPlayer(playerNum);
+    gamepadstate_t state {};
+
+    return (unsigned)gamepadIndex < MAX_LOCAL_GAMEPADS && joyGetGamepadState(gamepadIndex, &state) == 0 && state.connected
+        && G_GamepadFunctionHeld(G_GetControllerProfileForPlayer(playerNum), state, gameFunction);
+}
+
+int32_t G_PlayerHasKeyboard(int32_t const playerNum)
+{
+    return G_SplitScreenInputHasKeyboardMouse(G_GetSplitScreenPlayerInput(playerNum));
+}
+
+void G_GetPlayerButtonName(int32_t const playerNum, int32_t const gameFunction, char * const name, int32_t const size)
+{
+    static char const * const buttonNames[] = { "A", "B", "X", "Y", "BACK", "GUIDE", "START", "L3", "R3", "LB", "RB",
+                                                "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT" };  // GP_*
+    char const *found = nullptr;
+
+    if (G_PlayerHasKeyboard(playerNum))
+    {
+        for (int const key : ud.config.KeyboardKeys[gameFunction])
+            if (found == nullptr && key != 0 && key != 0xff)
+                found = KB_ScanCodeToString(key);
+    }
+    else
+    {
+        int const profile = G_GetControllerProfileForPlayer(playerNum);
+
+        auto const buttonFunctions = G_GetConfiguredButtonFunctions(profile);
+        for (int button = 0; button < ARRAY_SSIZE(buttonNames); ++button)
+            if (found == nullptr && buttonFunctions[button][0] == gameFunction)
+                found = buttonNames[button];
+
+        auto const digitalFunctions = G_GetConfiguredDigitalFunctions(profile);
+        if (found == nullptr && digitalFunctions[GAMEPAD_AXIS_TRIGGERRIGHT][1] == gameFunction)
+            found = "RT";
+        if (found == nullptr && digitalFunctions[GAMEPAD_AXIS_TRIGGERLEFT][1] == gameFunction)
+            found = "LT";
+    }
+
+    Bstrncpyz(name, found != nullptr && found[0] != '\0' ? found : gamefunctions[gameFunction], size);
+    Bstrupr(name);
+}
+
 void G_SplitScreenIgnoreHeldButtons(void)
 {
     for (auto &ignored : g_splitScreenIgnoredButtons)

@@ -12221,12 +12221,21 @@ int32_t Survival_HudLines(int32_t const playerNum, char lines[][32], int32_t con
     // Down, once the prompt is up: the buttons that change the camera (Sv_UpdatePlayers).
     int32_t const camHint = Sv_PlayerValid(playerNum) && !Sv_PlayerAlive(playerNum) && !s_parked[playerNum]
                             && s_tic - s_deathTic[playerNum] >= 2 * SV_TICS;
-    int32_t const pad = (unsigned)playerNum < MAXPLAYERS && ud.config.SplitScreenPlayerInput[playerNum] != SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+    int32_t const pad = !G_PlayerHasKeyboard(playerNum);
+    char nextButton[24] = "FIRE", camButtons[48] = "WHEEL";
+    if (pad)
+    {
+        char button1[24], button2[24];
+        G_GetPlayerButtonName(playerNum, gamefunc_Fire, nextButton, sizeof(nextButton));
+        G_GetPlayerButtonName(playerNum, gamefunc_Previous_Weapon, button1, sizeof(button1));
+        G_GetPlayerButtonName(playerNum, gamefunc_Next_Weapon, button2, sizeof(button2));
+        Bsnprintf(camButtons, sizeof(camButtons), "%s/%s", button1, button2);
+    }
     if (extra[0] && n + 2 + (watched >= 0) + switchHint + skipHint <= maxLines)  // (before the camera line: a boss on its way)
         Bstrncpyz(lines[n++], extra, 32);
     Bsnprintf(lines[n++], 32, "LIVES %d", s_lives);
     if (skipHint && n < maxLines)
-        Bsnprintf(lines[n++], 32, "%s: SKIP THE WAIT", ud.config.SplitScreenPlayerInput[playerNum] != SPLITSCREEN_INPUT_KEYBOARD_MOUSE ? "R3" : "ENTER");
+        Bsnprintf(lines[n++], 32, "%s: SKIP THE WAIT", pad ? "R3" : "ENTER");
     if (watched >= 0 && n < maxLines)
         Bsnprintf(lines[n++], 32, "WATCHING P%d", watched + 1);
     // (On one line when there is no room for two.) The camera's name for 3 seconds once the hint comes
@@ -12234,20 +12243,20 @@ int32_t Survival_HudLines(int32_t const playerNum, char lines[][32], int32_t con
     if (camHint && s_tic - max(s_camNameTic[playerNum], s_deathTic[playerNum] + 2 * SV_TICS) < 3 * SV_TICS && n < maxLines)
     {
         if (switchHint && n + 1 < maxLines)
-            Bsnprintf(lines[n++], 32, "%s: NEXT", pad ? "RT" : "FIRE");
+            Bsnprintf(lines[n++], 32, "%s: NEXT", nextButton);
         if (s_downCam[playerNum] == 0)
             Bsnprintf(lines[n++], 32, "THIRD PERSON: %s TURNS", pad ? "R STICK" : "MOUSE");
         else
             Bstrncpyz(lines[n++], s_downCam[playerNum] == 1 ? "CINEMATIC CAMERA" : "FIRST PERSON", 32);
     }
     else if (switchHint && camHint && n + 1 == maxLines)
-        Bsnprintf(lines[n++], 32, "%s: NEXT  %s: CAMERA", pad ? "RT" : "FIRE", pad ? "LB/RB" : "WHEEL");
+        Bsnprintf(lines[n++], 32, "%s: NEXT  %s: CAMERA", nextButton, camButtons);
     else
     {
         if (switchHint && n < maxLines)
-            Bsnprintf(lines[n++], 32, "%s: NEXT", pad ? "RT" : "FIRE");
+            Bsnprintf(lines[n++], 32, "%s: NEXT", nextButton);
         if (camHint && n < maxLines)
-            Bsnprintf(lines[n++], 32, "%s: CAMERA", pad ? "LB/RB" : "WHEEL");
+            Bsnprintf(lines[n++], 32, "%s: CAMERA", camButtons);
     }
     return n;
 }
@@ -12274,21 +12283,6 @@ static void Sv_NextWaveLine(char *const line, int32_t const size)
         Bstrncpyz(line, Sv_WaveDef(wave).name, size);
 }
 
-// The button that is Open for this player: X on a pad, the key bound to Open on the keyboard.
-static void Sv_OpenButtonName(int32_t const playerNum, char *const out, int32_t const size)
-{
-    if ((unsigned)playerNum < MAXPLAYERS && ud.config.SplitScreenPlayerInput[playerNum] != SPLITSCREEN_INPUT_KEYBOARD_MOUSE)
-    {
-        Bstrncpyz(out, "X", size);
-        return;
-    }
-    char const *name = nullptr;
-    for (int32_t k = 0; k < 2 && (name == nullptr || name[0] == '\0'); ++k)
-        if (ud.config.KeyboardKeys[gamefunc_Open][k] != 0xff)
-            name = KB_ScanCodeToString(ud.config.KeyboardKeys[gamefunc_Open][k]);
-    Bstrncpyz(out, (name && name[0]) ? name : "OPEN", size);
-    Bstrupr(out);
-}
 
 // When the next extra life comes, for a player with no life to enter on.
 static void Sv_NextLifeLine(char *const out, int32_t const size)
@@ -12336,7 +12330,7 @@ int32_t Survival_HudBanner(int32_t const playerNum, char *const line1, char *con
     {
         int32_t const parked = s_parked[playerNum];
         char button[24];
-        Sv_OpenButtonName(playerNum, button, sizeof(button));
+        G_GetPlayerButtonName(playerNum, gamefunc_Open, button, sizeof(button));
         if (s_freeRespawn[playerNum])
         {
             Bstrncpyz(line1, "FREE RESPAWN", size);
@@ -12411,7 +12405,7 @@ char const *Survival_ResultTitle(void)
 // The results screen's two buttons, named for player 1's controller (or keyboard).
 void Survival_ResultPrompts(char *const again, char *const menu, int32_t const size)
 {
-    int32_t const pad = ud.config.SplitScreenPlayerInput[0] != SPLITSCREEN_INPUT_KEYBOARD_MOUSE;
+    int32_t const pad = !G_PlayerHasKeyboard(myconnectindex);
     Bsnprintf(again, size, "%s: PLAY AGAIN", pad ? "A" : "ENTER");
     Bsnprintf(menu, size, "%s: MENU", pad ? "B" : "ESC");
 }

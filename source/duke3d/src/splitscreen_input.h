@@ -34,6 +34,11 @@ extern int32_t G_CopySplitScreenLocalInput(int32_t playerNum, input_t *input);
 extern int32_t G_SplitScreenStartOpensPlayerMenu(void);
 // Player playerNum's simplified menu: its page (0: closed), the selected entry and that entry's text.
 extern int32_t G_GetSplitScreenConfigMenu(int32_t playerNum, int32_t *entry, char *text, int32_t textSize);
+// On the player's own pad, as set in their controller settings.
+extern int32_t G_PlayerHoldsPadFunction(int32_t playerNum, int32_t gameFunction);
+extern int32_t G_PlayerHasKeyboard(int32_t playerNum);  // (now: not what the settings say)
+// The player's button or key for a game function, in capitals ("X", "SPACE"), or the function's name if it has none.
+extern void G_GetPlayerButtonName(int32_t playerNum, int32_t gameFunction, char *name, int32_t size);
 // Called when a cutscene ends: buttons held then don't count as presses in split-screen input.
 extern void G_SplitScreenIgnoreHeldButtons(void);
 

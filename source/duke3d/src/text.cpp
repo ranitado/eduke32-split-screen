@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "menus.h"
 #include "dukematch.h"
 #include "splitscreen.h"
+#include "splitscreen_input.h"
 #include "survival.h"
 
 int32_t g_textstat = RS_AUTO | RS_NOCLIP | RS_TOPLEFT;
@@ -534,6 +535,8 @@ static vec2_t G_DrawQuoteTextInBounds(int32_t x, int32_t y, const char *t, int32
                         xSpace, ySpace, xBetween, yBetween, flags, x1, y1, x2, y2);
 }
 
+static char const *G_GetViewportQuoteText(int32_t playerNum);
+
 // this handles both multiplayer and item pickup message type text
 // both are passed on to gametext
 void G_PrintGameQuotes(int32_t snum)
@@ -566,7 +569,7 @@ void G_PrintGameQuotes(int32_t snum)
         if (reserved_quote)
             y = haveSplitScreen ? (70 << 16) : (140 << 16);
 
-        height = G_DrawQuoteText(160 << 16, y, DukeMatch_QuoteText(ps, apStrings[ps->ftq]), MF_Bluefont.zoom, textsh(k), 0, texto(k), texta(k),
+        height = G_DrawQuoteText(160 << 16, y, g_dukeMatchMode ? DukeMatch_QuoteText(ps, G_GetViewportQuoteText(snum)) : apStrings[ps->ftq], MF_Bluefont.zoom, textsh(k), 0, texto(k), texta(k),
                                  MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y, MF_Bluefont.between.x, MF_Bluefont.between.y,
                                  MF_Bluefont.textflags | TEXT_XCENTER).y + (1<<16);
     }
@@ -614,19 +617,14 @@ static char const *G_GetViewportQuoteText(int32_t const playerNum)
     if ((quoteNum == QUOTE_RESERVED || quoteNum == QUOTE_RESERVED2) && s_killQuote[playerNum][0] != '\0')
         return s_killQuote[playerNum];
 
-    if (quoteNum == QUOTE_DEAD)
+    // Only this player comes back; the game's own text says that the level starts again.
+    if (quoteNum == QUOTE_DEAD && Bstrstr(apStrings[QUOTE_DEAD], "RESTART LEVEL") != nullptr)
     {
-        // Only this player comes back; the game's own text says that the level starts again.
-        static char const restartText[] = "RESTART LEVEL";
-        char const * const restart = Bstrstr(apStrings[QUOTE_DEAD], restartText);
-
-        if (restart != nullptr)
-        {
-            static char respawnText[MAXQUOTELEN];
-            Bsnprintf(respawnText, sizeof(respawnText), "%.*sRESPAWN%s", (int)(restart - apStrings[QUOTE_DEAD]), apStrings[QUOTE_DEAD],
-                      restart + sizeof(restartText) - 1);
-            return respawnText;
-        }
+        static char respawnText[MAXQUOTELEN];
+        char button[24];
+        G_GetPlayerButtonName(playerNum, gamefunc_Open, button, sizeof(button));
+        Bsnprintf(respawnText, sizeof(respawnText), "PRESS %s TO RESPAWN", button);
+        return respawnText;
     }
 
     return apStrings[quoteNum];
