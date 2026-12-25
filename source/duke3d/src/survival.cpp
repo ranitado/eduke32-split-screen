@@ -10943,7 +10943,9 @@ static SvMapItem_t const s_mapItems[] = {
     { 0, 41, 52, 25376, 48911 },  // chaingun ammo
     { 0, 47, 260, 16518, 46140 },  // pipebombs
     { 0, 44, 73, 26112, 43008 },  // missiles
-    // Red Light District: its pistol, chaingun, shotgun and missile launcher are all there is.
+    // Red Light District: a pistol, a shotgun and a missile launcher are all players get to.
+    { 1, 22, 77, -10752, 33280 },  // chaingun
+    { 1, 44, 39, -3072, 8192 },  // missiles
     { 1, 24, 174, 2304, 20160 },  // freezethrower
     { 1, 25, 239, 7577, 31488 },  // shrinker
     { 1, 29, 205, -11827, 7616 },  // devastator
