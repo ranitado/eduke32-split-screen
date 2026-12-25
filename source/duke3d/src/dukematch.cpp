@@ -124,7 +124,7 @@ static char const *DukeMatch_PlayerName(int32_t const playerNum)
     if ((unsigned)playerNum >= MAXPLAYERS)
         return "?";
 
-    if (g_player[playerNum].user_name[0] != '\0')
+    if (g_player[playerNum].user_name[0] != '\0' && (playerNum > 0 || DukeMatch_HumanCount() < 2 || Bstrcasecmp(g_player[0].user_name, "Player")))
         return g_player[playerNum].user_name;
 
     static char name[MAXPLAYERS][16];
@@ -1948,9 +1948,6 @@ static vec2_t DukeBot_StepPoint(int32_t const botNum, int32_t *const pFinal)
     return b.goalPos;
 }
 
-// Why the last DukeBot_LineClear failed, and at which wall or sprite.
-static int32_t s_lineClearWhy, s_lineClearWhat;
-
 // Pillars, crates, ... that a player cannot walk through, under or over.
 static int32_t DukeBot_SpriteIsObstacle(int32_t const spriteNum)
 {
@@ -1990,10 +1987,7 @@ static int32_t DukeBot_SpriteBlocks(int32_t const sectNum, vec2_t const a, vec2_
                 double const tt = (double)(qx * sy - qy * sx) / (double)den;
                 double const uu = (double)(qx * ry - qy * rx) / (double)den;
                 if (tt >= 0.0 && tt <= 1.0 && uu >= -0.05 && uu <= 1.05)
-                {
-                    s_lineClearWhy = 1, s_lineClearWhat = i;
                     return 1;
-                }
             }
             continue;
         }
@@ -2024,10 +2018,7 @@ static int32_t DukeBot_SpriteBlocks(int32_t const sectNum, vec2_t const a, vec2_
             blocked = t1 < t2;
         }
         if (blocked)
-        {
-            s_lineClearWhy = 1, s_lineClearWhat = i;
             return 1;
-        }
     }
     return 0;
 }
@@ -2133,20 +2124,15 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
                 if (Nav_ClosedSwingingDoor(wall[w].nextsector) || (Nav_EdgePassable(sectNum, w, &action, &penalty) && (action & ~NAV_ACT_CROUCH) == 0))
                     continue;
             }
-            s_lineClearWhy = 6, s_lineClearWhat = w;
             return 0;
         }
 
         if (exitWall < 0)
-        {
-            s_lineClearWhy = 5, s_lineClearWhat = sectNum;
             return sectNum == toSect ? 1 + doors : 0;  // the segment ends in this sector
-        }
 
-        s_lineClearWhat = exitWall;
         int32_t const nextSect = wall[exitWall].nextsector;
         if (nextSect < 0)
-            return s_lineClearWhy = 2, 0;
+            return 0;
 
         if (Nav_ClosedSwingingDoor(nextSect))
             doors = 1;
@@ -2155,12 +2141,12 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
             uint8_t action;
             int32_t penalty;
             if (!Nav_EdgePassable(sectNum, exitWall, &action, &penalty))
-                return s_lineClearWhy = 3, 0;
+                return 0;
             if (action != 0 && exitWall != okWall)
-                return s_lineClearWhy = 4, 0;
+                return 0;
             if (action == 0 && ((sector[sectNum].floorstat | sector[nextSect].floorstat) & 2)
                 && Nav_StepUp(sectNum, exitWall, (int32_t)(exitU * 1024.0)) > NAV_STEP_HEIGHT)
-                return s_lineClearWhy = 8, 0;
+                return 0;
         }
         if (exitWall == okWall && nextSect == toSect)
         {
@@ -2176,7 +2162,7 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
                     && min(min(Nav_PointToLine2(bodyTo.x, bodyTo.y, p1.x, p1.y, p2.x, p2.y), Nav_PointToLine2(to.x, to.y, p1.x, p1.y, p2.x, p2.y)),
                            min(Nav_PointToLine2(p1.x, p1.y, bodyTo.x, bodyTo.y, to.x, to.y), Nav_PointToLine2(p2.x, p2.y, bodyTo.x, bodyTo.y, to.x, to.y)))
                            < (double)(DUKEBOT_RADIUS * DUKEBOT_RADIUS))
-                    return s_lineClearWhy = 7, s_lineClearWhat = w, 0;
+                    return 0;
             }
             return 1 + doors;
         }
@@ -2968,38 +2954,6 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
                       ps->pos.x, ps->pos.y, ps->pos.z, steer.x, steer.y, steerDist, finalStep, b.detourValid, b.stepSect, b.stepWall,
                       b.stepTele, b.stepAction, b.goalKind, b.goalSect, b.goalPos.x, b.goalPos.y, ps->transporter_hold);
 
-                if (g_dukeMatchLog >= 4 && b.stuckLevel <= 2)
-                {
-                    vec2_t const me = { ps->pos.x, ps->pos.y };
-                    vec2_t const stepPt = DukeBot_StepPoint(botNum, &finalStep);
-                    int32_t const clear = DukeBot_LineClear(me, ps->cursectnum, stepPt, b.stepTele >= 0 ? sprite[b.stepTele].sectnum : finalStep ? b.goalSect : b.stepSect, b.stepWall);
-                    OSD_Printf("DM:    line to step point %d,%d clear %d (why %d what %d)\n", stepPt.x, stepPt.y, clear, s_lineClearWhy, s_lineClearWhat);
-                    // What is around? Blocking sprites and walls close by.
-                    for (int32_t i = 0; i < MAXSPRITES; ++i)
-                    {
-                        spritetype const *const s = &sprite[i];
-                        if (s->statnum == MAXSTATUS || !(s->cstat & 257) || i == ps->i)
-                            continue;
-                        int32_t const d = FindDistance2D(s->x - ps->pos.x, s->y - ps->pos.y);
-                        if (d < 700)
-                            OSD_Printf("DM:    sprite %d pic %d stat %d cstat %d clip %d at %d,%d,%d dist %d sect %d\n", i, (int32_t)s->picnum,
-                                       (int32_t)s->statnum, (int32_t)s->cstat, (int32_t)s->clipdist, (int32_t)s->x, (int32_t)s->y,
-                                       (int32_t)s->z, d, (int32_t)s->sectnum);
-                    }
-                    int32_t const sectNum = ps->cursectnum;
-                    for (int32_t w = sector[sectNum].wallptr; w < sector[sectNum].wallptr + sector[sectNum].wallnum; ++w)
-                    {
-                        int32_t const ns = wall[w].nextsector;
-                        OSD_Printf("DM:    wall %d (%d,%d)-(%d,%d) next %d cstat %d%s\n", w, (int32_t)wall[w].x, (int32_t)wall[w].y,
-                                   (int32_t)wall[wall[w].point2].x, (int32_t)wall[wall[w].point2].y, ns, (int32_t)wall[w].cstat,
-                                   ns >= 0 ? "" : " (solid)");
-                        if (ns >= 0)
-                            OSD_Printf("DM:      next floor %d ceil %d lotag %d (ours %d/%d)\n", (int32_t)sector[ns].floorz,
-                                       (int32_t)sector[ns].ceilingz, (int32_t)sector[ns].lotag, (int32_t)sector[sectNum].floorz,
-                                       (int32_t)sector[sectNum].ceilingz);
-                    }
-                }
-
                 switch (b.stuckLevel)
                 {
                     case 1:
@@ -3420,12 +3374,12 @@ void DukeMatch_EndForMenu(char const *const reason)
     ud.m_player_skill      = ud.player_skill      = s_savedRules.playerSkill;
 }
 
-// The scoreboard shows while a player holds BACK (if it is not set to something else), a button set
-// to Show Scoreboard, or its key.
+// The scoreboard shows while a player holds BACK (if it is not set to something else), or a button or
+// key of Show Scoreboard or the map.
 static void DukeMatch_UpdateScoreboardHeld(void)
 {
     Bmemset(s_scoreboardHeld, 0, sizeof(s_scoreboardHeld));
-    s_scoreboardHeld[myconnectindex] = BUTTON(gamefunc_Show_Scoreboard) != 0;
+    s_scoreboardHeld[myconnectindex] = BUTTON(gamefunc_Show_Scoreboard) || BUTTON(gamefunc_Map);
 
     for (int32_t i = 0; i < DUKEMATCH_FIRST_BOT; ++i)
     {
@@ -3824,6 +3778,7 @@ void DukeMatch_StartMatch(dukematch_options_t options)
     ud.m_monsters_off = ud.monsters_off = 1;
     ud.m_respawn_items = 1;
     ud.m_respawn_inventory = 1;
+    ud.overhead_on = ud.last_overhead = 0;
 
     G_SetConfiguredSplitScreenPlayerCount(options.humans);
     G_SetActiveSplitScreenPlayerCount(options.humans);
@@ -4106,7 +4061,7 @@ void DukeMatch_DrawScoreboard(void)
     int32_t order[MAXPLAYERS];
     int32_t const count = DukeMatch_SortedPlayers(order);
     int32_t const survivor = g_redSplitDukeMatchType == DM_TYPE_SURVIVOR && g_redSplitDukeMatchLimit > 0;
-    int32_t const orient = 2 + 8 + 16 + ROTATESPRITE_MAX;
+    int32_t const orient = 2 + 8 + 16;  // without the scale of the status bar
 
     // Darken the game behind the table.
     videoFadeToBlack(1);

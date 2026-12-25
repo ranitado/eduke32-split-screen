@@ -5579,7 +5579,7 @@ FAKE_F3:
         ud.auto_run = 1;
     }
 
-    if (BUTTON(gamefunc_Map))
+    if (BUTTON(gamefunc_Map) && !g_dukeMatchMode)
     {
         CONTROL_ClearButton(gamefunc_Map);
         if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
