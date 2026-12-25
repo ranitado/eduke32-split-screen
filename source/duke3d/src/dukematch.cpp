@@ -3722,8 +3722,11 @@ static void DukeMatch_SetupBotSlot(int32_t const playerNum)
     DukeBot_ResetState(playerNum);
 }
 
-void DukeMatch_StartMatch(dukematch_options_t options)
+// samePlayers: with the players who are in the game now, as after the last map.
+void DukeMatch_StartMatch(dukematch_options_t options, int32_t const samePlayers)
 {
+    if (samePlayers)
+        options.humans = DukeMatch_HumanCount();
     options.humans = clamp<int32_t>(options.humans, 1, DUKEMATCH_FIRST_BOT);
     options.bots = clamp<int32_t>(options.bots, 0, DUKEMATCH_MAX_BOTS);
     if (options.humans == 1 && options.bots == 0)
@@ -3761,8 +3764,11 @@ void DukeMatch_StartMatch(dukematch_options_t options)
     ud.m_respawn_inventory = 1;
     ud.overhead_on = ud.last_overhead = 0;
 
-    G_SetConfiguredSplitScreenPlayerCount(options.humans);
-    G_SetActiveSplitScreenPlayerCount(options.humans);
+    if (!samePlayers)
+    {
+        G_SetConfiguredSplitScreenPlayerCount(options.humans);
+        G_SetActiveSplitScreenPlayerCount(options.humans);
+    }
 
     for (int32_t i = 0; i < options.bots; ++i)
         DukeMatch_SetupBotSlot(DUKEMATCH_FIRST_BOT + i);
@@ -4206,10 +4212,9 @@ void DukeMatch_MainLoopUpdate(void)
     {
         s_pendingNextMap = 0;
         dukematch_options_t options = g_dukeMatchOptions;
-        options.humans = DukeMatch_HumanCount();
         options.level = DukeMatch_NextLevel(options.level);
         DMLOG(1, "next map: %s\n", DukeMatch_LevelName(options.level));
-        DukeMatch_StartMatch(options);
+        DukeMatch_StartMatch(options, 1);
         return;
     }
 

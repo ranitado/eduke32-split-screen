@@ -64,7 +64,7 @@ int32_t RedSplit_LocalMatch(void);
 int32_t DukeMatch_LimitDefault(int32_t type);
 int32_t DukeMatch_LevelExists(int32_t level);
 int32_t DukeMatch_Rotation(int16_t *levels, int32_t maxLevels);  // returns how many
-void DukeMatch_StartMatch(dukematch_options_t options);
+void DukeMatch_StartMatch(dukematch_options_t options, int32_t samePlayers = 0);
 void DukeMatch_EndForMenu(char const *reason);  // the bots leave and the campaign's rules come back
 void DukeMatch_OnLevelEntered(void);
 void DukeMatch_Tick(void);
