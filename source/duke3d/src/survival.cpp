@@ -2226,6 +2226,8 @@ struct SvCandidate_t
 };
 
 static SvCandidate_t s_cand[SV_MAX_CANDIDATES];
+static int32_t s_candSeenTic[SV_CLASSES][SV_MAX_CANDIDATES];  // Sv_CandidateSeen, for this tic
+static uint8_t s_candSeen[SV_CLASSES][SV_MAX_CANDIDATES];
 static int32_t s_candCount;
 static int32_t s_curatedFirst;  // the map's own spots: s_cand[s_curatedFirst .. s_candCount - 1]
 
@@ -2777,6 +2779,7 @@ static void Sv_UpdateSpotSight(void)
 static void Sv_BuildCandidates(void)
 {
     s_candCount = 0;
+    Bmemset(s_candSeenTic, -1, sizeof(s_candSeenTic));
 
     // The DukeMatch start spots: usually at the edges of the map.
     for (int32_t i = 0; i < g_playerSpawnCnt; ++i)
@@ -2892,10 +2895,14 @@ static inline int32_t Sv_CandidateEyeZ(SvCandidate_t const &c)
     return c.z - min<int32_t>(c.gap / 2, 40 << 8);
 }
 
-// The left and right edges of an enemy standing at x,y, as each player sees it, at this height: past
-// a door's jamb they show while its middle is hidden.
-static int32_t Sv_EdgesSeenByPlayers(int32_t const x, int32_t const y, int32_t const z, int32_t const sectNum, int32_t const halfW)
+// The left and right sides of an enemy standing at x,y (its feet at floorZ), as each player sees it:
+// past a door's jamb they show while its middle is hidden. Its edges, low and high, and halfway to them
+// (an edge may be inside a wall).
+static int32_t Sv_SidesSeenByPlayers(int32_t const x, int32_t const y, int32_t const floorZ, int32_t const ceilZ, int32_t const sectNum, int32_t const cls)
 {
+    SvClassInfo_t const &ci = s_classInfo[cls];
+    int32_t const midZ = max(floorZ - ci.halfH, ceilZ);
+    int32_t const heights[3] = { midZ, max(floorZ - (4 << 8), ceilZ), max(floorZ - 2 * ci.halfH + 1024, ceilZ) };
     for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
     {
         if (!Sv_PlayerAlive(p))
@@ -2903,43 +2910,44 @@ static int32_t Sv_EdgesSeenByPlayers(int32_t const x, int32_t const y, int32_t c
         DukePlayer_t const *const ps = g_player[p].ps;
         int32_t const dx = x - ps->pos.x, dy = y - ps->pos.y;
         int32_t const len = max(FindDistance2D(dx, dy), 1);
-        for (int32_t side = -1; side <= 1; side += 2)
+        for (int32_t side = 0; side < 4; ++side)
         {
-            int32_t const sx = x - side * (int32_t)((int64_t)dy * halfW / len);
-            int32_t const sy = y + side * (int32_t)((int64_t)dx * halfW / len);
+            int32_t const off = ((side & 1) ? ci.halfW : -ci.halfW) / ((side & 2) ? 2 : 1);
+            int32_t const sx = x - (int32_t)((int64_t)dy * off / len), sy = y + (int32_t)((int64_t)dx * off / len);
             int16_t sideSect = (int16_t)sectNum;
             updatesector(sx, sy, &sideSect);
-            if (sideSect >= 0 && cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, z, sideSect)
-                && cansee(x, y, z, sectNum, sx, sy, z, sideSect))  // (an edge inside a wall doesn't show in the room behind it)
-                return 1;
+            if (sideSect < 0 || (sideSect != sectNum && !cansee(x, y, midZ, sectNum, sx, sy, midZ, sideSect)))
+                continue;  // (inside a wall, or in the room behind it)
+            for (int32_t k = 0; k < ((side & 2) ? 1 : cls == SV_CLASS_BIG ? 3 : 2); ++k)
+                if (cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, heights[k], sideSect))
+                    return 1;
         }
     }
     return 0;
 }
 
-// Would players see an enemy of this class standing here? Its feet, middle, head and edges are
+// Would players see an enemy of this class standing here? Its feet, middle, head and sides are
 // checked (a low wall hides only the feet, a door's top all but the feet); a full size boss shows
 // above cover: its sides are checked there too.
-static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
+static int32_t Sv_StandingSeen(SvCandidate_t const &c, int32_t const cls)
 {
     int32_t const eyeZ = Sv_CandidateEyeZ(c);
     if (Sv_PointSeenByPlayers(c.x, c.y, eyeZ, c.sect))
         return 1;
     int32_t const halfH = s_classInfo[cls].halfH;
-    int32_t const halfW = s_classInfo[cls].halfW;
     int32_t const ceilZ = c.z - c.gap + 512;
     int32_t const heights[4] = { c.z - (4 << 8), c.z - (24 << 8), c.z - halfH, c.z - 2 * halfH };
     for (int32_t k = 0; k < 4; ++k)
         if (Sv_PointSeenByPlayers(c.x, c.y, max(heights[k], ceilZ), c.sect))
             return 1;
-    if (Sv_EdgesSeenByPlayers(c.x, c.y, max(c.z - halfH, ceilZ), c.sect, halfW))
+    if (Sv_SidesSeenByPlayers(c.x, c.y, c.z, ceilZ, c.sect, cls))
         return 1;
     if (cls == SV_CLASS_FLY)
     {
         // A flyer comes in up in the air (Sv_SpawnEnemy): seen up there?
         int32_t const flyZ = max<int32_t>(c.z - c.gap + 2 * halfH + 1024, c.z - (40 << 8));
         return Sv_PointSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect) || Sv_PointSeenByPlayers(c.x, c.y, max(flyZ - 2 * halfH, ceilZ), c.sect)
-               || Sv_EdgesSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect, halfW);
+               || Sv_SidesSeenByPlayers(c.x, c.y, flyZ, ceilZ, c.sect, cls);
     }
     if (cls != SV_CLASS_BIG)
         return 0;
@@ -2959,6 +2967,20 @@ static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
             return 1;
     }
     return 0;
+}
+
+// The same, each spawn point looked at once a tic at most (a wave's squads are planned in one).
+static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
+{
+    int32_t const i = (int32_t)(&c - s_cand);
+    if ((unsigned)i >= (unsigned)s_candCount)
+        return Sv_StandingSeen(c, cls);
+    if (s_candSeenTic[cls][i] != s_tic)
+    {
+        s_candSeenTic[cls][i] = s_tic;
+        s_candSeen[cls][i] = (uint8_t)Sv_StandingSeen(c, cls);
+    }
+    return s_candSeen[cls][i];
 }
 
 // Where a player counts as being: a diver is under the water's surface (the map keeps the under
