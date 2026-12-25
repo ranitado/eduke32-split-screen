@@ -1121,7 +1121,8 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
     int const playerVis = pPlayer->visibility;
     float visibilityScale = (numplayers > 1) ? 1.f : r_ambientlightrecip;
-    visibilityScale *= r_splitscreen_brightnessrecip;
+    if (G_HaveSplitScreen())
+        visibilityScale *= r_splitscreen_brightnessrecip;
 
     g_visibility = (playerVis <= 0) ? 0 : (int32_t)(playerVis * visibilityScale);
 
@@ -1371,12 +1372,12 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
         ceilZ  = actor[pPlayer->i].ceilingz;
         floorZ = actor[pPlayer->i].floorz;
 
-        if (g_earthquakeTime > 0 && pPlayer->on_ground == 1 && (!G_HaveSplitScreen() || G_GetSplitScreenPlayerCount() <= 1))
+        if (g_earthquakeTime > 0 && pPlayer->on_ground == 1)
         {
             CAMERA(pos.z) += 256 - (((g_earthquakeTime)&1) << 9);
             CAMERA(q16ang)   += fix16_from_int((2 - ((g_earthquakeTime)&2)) << 2);
 
-            I_AddForceFeedback(g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_TIME_SCALE);
+            P_AddForceFeedbackForPlayer(playerNum, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_DMG_SCALE, g_earthquakeTime << FF_WEAPON_TIME_SCALE);
         }
 
         if (sprite[pPlayer->i].pal == 1)

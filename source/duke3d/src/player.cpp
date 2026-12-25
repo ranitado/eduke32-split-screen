@@ -146,7 +146,7 @@ static int32_t G_ApplyPrecisionAimScale(int32_t const value, float const configu
     return Blrintf(value * (precisionSensitivity / configuredSensitivity));
 }
 
-static void P_AddForceFeedbackForPlayer(int32_t const playerNum, int const lo, int const hi, int const time)
+void P_AddForceFeedbackForPlayer(int32_t const playerNum, int const lo, int const hi, int const time)
 {
 #ifdef SPLITSCREEN_MOD_HACKS
     if (G_HaveSplitScreen() && playerNum >= 0)
