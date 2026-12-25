@@ -4157,7 +4157,16 @@ void DukeMatch_DrawScoreboard(void)
     for (int32_t i = 0; i < count; ++i, y += 9)
     {
         int32_t const p = order[i];
-        int32_t const pal = g_player[p].ps != nullptr ? g_player[p].ps->palookup : 0;
+        int32_t pal = g_player[p].ps != nullptr ? g_player[p].ps->palookup : 0;
+
+        // The dark suits (red, grey, green, blue) would make names that can't be read: the brighter ones.
+        switch (pal)
+        {
+        case 10: pal = 2; break;
+        case 13: pal = 12; break;
+        case 14: pal = 11; break;
+        case 16: pal = 9; break;
+        }
 
         Bsnprintf(text, sizeof(text), "%d. %s", DukeMatch_GetRank(p, nullptr), DukeMatch_PlayerName(p));
         minitext(52, y, text, pal, orient);
