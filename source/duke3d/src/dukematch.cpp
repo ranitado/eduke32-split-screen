@@ -229,12 +229,13 @@ enum
     NAV_ACT_SURFACE = 16, // underwater transporter
     NAV_ACT_LIFT    = 32, // lift: call it and wait
     NAV_ACT_RIDE    = 64, // warp elevator: use it from inside and wait
+    NAV_ACT_BREAK   = 128, // glass or a grate: kick it in
 };
 
-#define NAV_STEP_HEIGHT  (20 << 8)
+#define NAV_STEP_HEIGHT  (19 << 8)  // autostep is 20, and a player can stand up to one lower than he should
 #define NAV_JUMP_HEIGHT  (70 << 8)  // the jump and the step at its top
 #define NAV_WATER_JUMP   (36 << 8)  // out of the water
-#define NAV_STAND_HEIGHT (40 << 8)
+#define NAV_STAND_HEIGHT (45 << 8)  // PHEIGHT and what clipmove keeps clear above it
 #define NAV_CROUCH_HEIGHT (26 << 8)
 #define NAV_UNREACHABLE  0x3fffffff
 
@@ -247,10 +248,10 @@ static int32_t s_navNoTele = -1;             // came out here and there is no wa
 static uint8_t s_navNoHands[MAXSECTORS];     // a door or lift that players can't use by hand, only a switch
 static uint8_t s_navTouchplate[MAXWALLS];    // into such a door from the side where a touchplate opens it
 static int16_t s_navBarrier[MAXWALLS];       // what stands across an opening: a swinging door's sector, or MAXSECTORS + a sprite
-static uint8_t s_navSwitched[MAXSECTORS];    // taken as opened with its switch
+static uint8_t s_navSwitched[MAXSECTORS + MAXWALLS];  // doors, and force fields (walls), taken as opened with their switch
 static uint8_t s_navTight[MAXWALLS];         // openings without room for a player at the start of the level
 
-// Switches that open or unlock doors with one press.
+// Switches that open or unlock doors, or turn off force fields (MAXSECTORS + the wall), with one press.
 #define NAV_MAX_SWITCHES 64
 static struct
 {
@@ -404,7 +405,7 @@ static int32_t Nav_StDoorClosed(int32_t const sectNum)
     return 0;
 }
 
-static int32_t DukeBot_SpriteIsObstacle(int32_t spriteNum);
+static int32_t DukeBot_SpriteIsObstacle(int32_t spriteNum, int32_t floorZ = INT32_MAX);
 static void Nav_Search(int32_t startSect, vec2_t startPos, int32_t const *blockedWalls, int32_t blockedCount);
 static int32_t Nav_Reached(int32_t sectNum);
 
@@ -456,6 +457,8 @@ static int32_t Nav_FindBarrier(int32_t const sectNum, int32_t const wallNum)
     int32_t const dx = wall[w->point2].x - w->x, dy = wall[w->point2].y - w->y;
     int32_t const len = max(1, FindDistance2D(dx, dy));
     int32_t const sects[2] = { sectNum, w->nextsector };
+    vec2_t const mid = { w->x + dx / 2, w->y + dy / 2 };
+    int32_t const floorZ = min(getflorzofslope(sectNum, mid.x, mid.y), getflorzofslope(w->nextsector, mid.x, mid.y));
     int32_t barrier = -1;
 
     for (int32_t k = 1; k < 8; ++k)
@@ -474,7 +477,7 @@ static int32_t Nav_FindBarrier(int32_t const sectNum, int32_t const wallNum)
 
             for (int32_t i = headspritesect[s]; found < 0 && i >= 0; i = nextspritesect[i])
             {
-                if ((sprite[i].cstat & 48) != 16 || !DukeBot_SpriteIsObstacle(i))
+                if ((sprite[i].cstat & 48) != 16 || !DukeBot_SpriteIsObstacle(i, floorZ))
                     continue;
                 int32_t const half = tilesiz[sprite[i].picnum].x * sprite[i].xrepeat / 8;
                 int32_t const ux = mulscale14(sintable[sprite[i].ang & 2047], half), uy = mulscale14(sintable[(sprite[i].ang + 1536) & 2047], half);
@@ -488,6 +491,20 @@ static int32_t Nav_FindBarrier(int32_t const sectNum, int32_t const wallNum)
         barrier = found;
     }
     return barrier;
+}
+
+// Glass or a fan in an opening, or a grate in front of it: a kick breaks it.
+static int32_t Nav_Breakable(int32_t const wallNum)
+{
+    walltype const *const w = &wall[wallNum];
+    if (w->cstat & 1)
+        return (w->cstat & (16 | 64)) == (16 | 64) && (w->overpicnum == GLASS || w->overpicnum == STAINGLASS1 || w->overpicnum == FANSPRITE);
+
+    if (s_navBarrier[wallNum] < MAXSECTORS)
+        return 0;
+
+    int32_t const picnum = sprite[s_navBarrier[wallNum] - MAXSECTORS].picnum;
+    return picnum == GRATE1 || picnum == FANSPRITE || picnum == CIRCLEPANNEL || picnum == PANNEL1 || picnum == PANNEL2 || picnum == PANNEL3;
 }
 
 // Is there room for a player at some point of this opening? A wall close behind it on either side closes
@@ -556,6 +573,9 @@ static void Nav_FindSwitches(void)
         for (int32_t j = 0; j < MAXSPRITES && sw.doorCount < ARRAY_SSIZE(sw.doors); ++j)
             if (sprite[j].statnum != MAXSTATUS && (sprite[j].picnum == ACTIVATOR || sprite[j].picnum == ACTIVATORLOCKED) && sprite[j].lotag == s->lotag)
                 sw.doors[sw.doorCount++] = sprite[j].sectnum;
+        for (int32_t w = 0; w < numwalls && sw.doorCount < ARRAY_SSIZE(sw.doors); ++w)
+            if (wall[w].lotag == s->lotag && wall[w].nextwall > w && (G_GetForcefieldPicnum(w) == W_FORCEFIELD || wall[w].overpicnum == BIGFORCE))
+                sw.doors[sw.doorCount++] = MAXSECTORS + w;
 
         static int32_t const distances[] = { 300, 200, 450 };
         for (int32_t const dist : distances)
@@ -573,6 +593,8 @@ static void Nav_FindSwitches(void)
 // Is this a door that has to be opened or unlocked with its switch now?
 static int32_t Nav_NeedsSwitch(int32_t const sectNum)
 {
+    if (sectNum >= MAXSECTORS)
+        return wall[sectNum - MAXSECTORS].cstat & 1;
     int32_t const lotag = sector[sectNum].lotag;
     if (lotag & 0x4000)
         return 1;
@@ -589,6 +611,13 @@ static int32_t Nav_SwitchIsUseful(int32_t const index)
         int32_t const door = s_navSwitch[index].doors[i];
         if (!Nav_NeedsSwitch(door))
             continue;
+        if (door >= MAXSECTORS)
+        {
+            walltype const *const w = &wall[door - MAXSECTORS];
+            if (Nav_Reached(w->nextsector) != Nav_Reached(wall[w->nextwall].nextsector))
+                return 1;
+            continue;
+        }
 
         int32_t const swinging = (sector[door].lotag & 0xff) == ST_23_SWINGING_DOOR;
         int32_t const room = swinging ? wall[sector[door].wallptr].nextsector : door;
@@ -768,7 +797,14 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
         return 0;
 
     if (w->cstat & 1)  // blocking (invisible barrier, railing)
-        return 0;
+    {
+        if (s_navSwitched[MAXSECTORS + min<int32_t>(wallNum, w->nextwall)])
+            *pPenalty += 512;
+        else if (Nav_Breakable(wallNum))
+            *pAction |= NAV_ACT_BREAK, *pPenalty += 512;
+        else
+            return 0;
+    }
 
     // Openings too narrow for a player (164 units each way from its center). An opening can be
     // made of several red walls in a row; a short one between solid walls is too narrow.
@@ -810,8 +846,12 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
     int32_t const noHands = s_navNoHands[toSect] && !s_navTouchplate[wallNum] && !s_navSwitched[toSect];
     int32_t const locked = (toLotag & 0x4000) && !s_navSwitched[toSect];
     int32_t const barrier = s_navBarrier[wallNum];
-    if (barrier >= MAXSECTORS && DukeBot_SpriteIsObstacle(barrier - MAXSECTORS))
-        return 0;
+    if (barrier >= MAXSECTORS && DukeBot_SpriteIsObstacle(barrier - MAXSECTORS, min(fromFloor, toFloor)))
+    {
+        if (!Nav_Breakable(wallNum))
+            return 0;
+        *pAction |= NAV_ACT_BREAK, *pPenalty += 512;
+    }
     if ((unsigned)barrier < MAXSECTORS && (sector[barrier].lotag & 0x8000) == 0)
     {
         if (((sector[barrier].lotag & 0x4000) || s_navNoHands[barrier]) && !s_navSwitched[barrier])
@@ -852,7 +892,7 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
     int32_t stepUp = fromFloor - toFloor;
     if (stepUp > NAV_STEP_HEIGHT && ((sector[fromSect].floorstat | sector[toSect].floorstat) & 2))
         stepUp = min(stepUp, min(Nav_StepUp(fromSect, wallNum, 160), Nav_StepUp(fromSect, wallNum, 864)));
-    if (stepUp > NAV_STEP_HEIGHT && (*pAction & (NAV_ACT_OPEN|NAV_ACT_LIFT)) == 0)
+    if (stepUp > (fromLotag == ST_1_ABOVE_WATER ? 1 << 8 : NAV_STEP_HEIGHT) && (*pAction & (NAV_ACT_OPEN|NAV_ACT_LIFT)) == 0)
     {
         if (stepUp <= (fromLotag == ST_1_ABOVE_WATER ? NAV_WATER_JUMP : NAV_JUMP_HEIGHT))
             *pAction |= NAV_ACT_JUMP, *pPenalty += stepUp > (56 << 8) ? 1024 : 384;  // hard to do, or easy
@@ -1204,7 +1244,7 @@ struct DukeBotState_t
     int32_t noWay;         // no way round was found
 
     vec3_t  stuckPos;
-    int32_t stuckTimer, stuckLevel, unstickTics, unstickAng;
+    int32_t stuckTimer, stuckLevel, stuckClock, unstickTics, unstickAng;
     int32_t arrivedTics;  // standing on an item it cannot take (shrunk, or out of reach)
     int32_t avoidSprite[DUKEBOT_MAX_BLOCKED];  // items it could not get to
     int32_t avoidUntil[DUKEBOT_MAX_BLOCKED];
@@ -1460,7 +1500,7 @@ static void DukeBot_AvoidSprite(DukeBotState_t &b, int32_t const spriteNum)
     }
 
     b.avoidSprite[slot] = spriteNum;
-    b.avoidUntil[slot] = g_moveThingsCount + REALGAMETICSPERSEC * 15;
+    b.avoidUntil[slot] = g_moveThingsCount + REALGAMETICSPERSEC * (sprite[spriteNum].picnum == APLAYER ? 10 : 40);
 }
 
 static int32_t DukeBot_Avoided(DukeBotState_t const &b, int32_t const spriteNum)
@@ -1626,7 +1666,7 @@ static void DukeBot_Plan(int32_t const botNum)
 
         for (int32_t TRAVERSE_CONNECT(other))
         {
-            if (other == botNum || !DukeMatch_PlayerAlive(other) || DukeMatch_IsEliminated(other))
+            if (other == botNum || !DukeMatch_PlayerAlive(other) || DukeMatch_IsEliminated(other) || DukeBot_Avoided(b, g_player[other].ps->i))
                 continue;
 
             DukePlayer_t const *const os = g_player[other].ps;
@@ -1685,7 +1725,8 @@ static void DukeBot_Plan(int32_t const botNum)
 
     // Chase the last place we saw our target for a while.
     if (b.target >= 0 && !b.targetVisible && (int32_t)(g_moveThingsCount - b.targetLastSeen) < REALGAMETICSPERSEC * 4
-        && !shrunk && !healthLow)
+        && !shrunk && !healthLow
+        && (ps->cursectnum != b.targetLastSect || FindDistance2D(b.targetLastPos.x - ps->pos.x, b.targetLastPos.y - ps->pos.y) >= 512))
     {
         vec2_t const pos = { b.targetLastPos.x, b.targetLastPos.y };
         int32_t const cost = Nav_CostTo(b.targetLastSect, pos);
@@ -1830,7 +1871,7 @@ static void DukeBot_UpdateStep(int32_t const botNum)
         }
 
         // No room to stand in the next sector: aim for the one behind it.
-        if (last == next && farthest > next)
+        if (last == next && farthest > next && next + 1 < b.pathLen)
         {
             int32_t final;
             DukeBot_SetStep(b, next);
@@ -1851,13 +1892,14 @@ static double Nav_PointToLine2(double const px, double const py, double const ax
     return ox * ox + oy * oy;
 }
 
-// A wall that a player cannot stand close to: solid, or a closed door.
+// A wall that a player cannot stand close to: solid, a high ledge, or a closed door.
 static int32_t Nav_WallIsSolid(int32_t const wallNum)
 {
     int32_t const nextSect = wall[wallNum].nextsector;
     if (nextSect < 0 || (wall[wallNum].cstat & 1))
         return 1;
     return sector[nextSect].floorz - sector[nextSect].ceilingz < NAV_CROUCH_HEIGHT
+           || sector[wall[wall[wallNum].nextwall].nextsector].floorz - sector[nextSect].floorz > NAV_STEP_HEIGHT
            || (sector[nextSect].lotag & 0x80ff) == ST_25_SLIDING_DOOR;
 }
 
@@ -1920,19 +1962,23 @@ static vec2_t DukeBot_StepPoint(int32_t const botNum, int32_t *const pFinal)
 
             // Push the point into the next sector. Sector walls run clockwise on the map (y down), so
             // our own sector is at (-dy, dx) from the wall and the next one at (dy, -dx). Thin
-            // sectors (stairs) get a shorter push, so the point stays in the step's sector.
+            // sectors (stairs, shelves) get a shorter push, so the point stays in the step's sector.
             static int32_t const pushes[] = { 192, 96, 32 };
             vec2_t p = onWall;
+            int32_t inSect = 0, room = 0;
             for (int32_t const push : pushes)
             {
-                p.x = onWall.x + dy * push / len;
-                p.y = onWall.y - dx * push / len;
-                if (inside(p.x, p.y, b.stepSect) == 1)
+                vec2_t const q = { onWall.x + dy * push / len, onWall.y - dx * push / len };
+                room = Nav_HasRoom(q, b.stepSect);
+                if (!inSect || room)
+                    p = q;
+                if (room)
                     break;
+                inSect |= inside(q.x, q.y, b.stepSect) == 1;
             }
             if (k == 0)
                 best = p;
-            if (Nav_HasRoom(p, b.stepSect)
+            if (room
                 && ((b.stepAction & (NAV_ACT_OPEN | NAV_ACT_LIFT)) || Nav_StepUp(fromSect, b.stepWall, at) <= maxStep))
                 return p;
         }
@@ -1943,8 +1989,8 @@ static vec2_t DukeBot_StepPoint(int32_t const botNum, int32_t *const pFinal)
     return b.goalPos;
 }
 
-// Pillars, crates, ... that a player cannot walk through, under or over.
-static int32_t DukeBot_SpriteIsObstacle(int32_t const spriteNum)
+// Pillars, crates, ... that a player cannot walk through, under or over, from the floor of its sector or another one.
+static int32_t DukeBot_SpriteIsObstacle(int32_t const spriteNum, int32_t const floorZ)
 {
     spritetype const *const s = &sprite[spriteNum];
     if ((s->cstat & (1 | 32768)) != 1 || (s->cstat & 48) == 32 || s->statnum == STAT_PLAYER || s->picnum == APLAYER)
@@ -1952,7 +1998,7 @@ static int32_t DukeBot_SpriteIsObstacle(int32_t const spriteNum)
 
     int32_t height;
     int32_t const bottom = s->z + spriteheightofs(spriteNum, &height, 0);
-    int32_t const eyeZ = getflorzofslope(s->sectnum, s->x, s->y) - PHEIGHT;
+    int32_t const eyeZ = (floorZ != INT32_MAX ? floorZ : getflorzofslope(s->sectnum, s->x, s->y)) - PHEIGHT;
     return bottom > eyeZ - (4 << 8) && bottom - height < eyeZ + (20 << 8);
 }
 
@@ -2183,16 +2229,17 @@ static struct
 } s_corner[DUKEBOT_MAX_CORNERS];
 static int32_t s_cornerCount;
 
-static void DukeBot_AddCorner(int32_t const x, int32_t const y, int32_t const sectNum, vec2_t const target)
+static int32_t DukeBot_AddCorner(int32_t const x, int32_t const y, int32_t const sectNum, vec2_t const target)
 {
     if (s_cornerCount >= DUKEBOT_MAX_CORNERS || inside(x, y, sectNum) != 1)
-        return;
+        return 0;
     auto &c = s_corner[s_cornerCount++];
     c.pos.x = x;
     c.pos.y = y;
     c.cost = INT32_MAX;
     c.toTarget = FindDistance2D(target.x - x, target.y - y);
     c.done = 0;
+    return 1;
 }
 
 static int32_t DukeBot_FindDetour(int32_t const botNum, vec2_t const target, int32_t const targetSect, int32_t const okWall, vec2_t *const pOut)
@@ -2225,8 +2272,11 @@ static int32_t DukeBot_FindDetour(int32_t const botNum, vec2_t const target, int
         int32_t const nx = -d1y * 1024 / l1 - d2y * 1024 / l2;
         int32_t const ny = d1x * 1024 / l1 + d2x * 1024 / l2;
         int32_t const nl = FindDistance2D(nx, ny);
-        if (nl >= 64)
-            DukeBot_AddCorner(wall[w].x + nx * 280 / nl, wall[w].y + ny * 280 / nl, sectNum, target);
+        // (less far away from it on a narrow ledge)
+        static int32_t const offsets[] = { 280, 140, 48 };
+        for (int32_t const offset : offsets)
+            if (nl >= 64 && DukeBot_AddCorner(wall[w].x + nx * offset / nl, wall[w].y + ny * offset / nl, sectNum, target))
+                break;
     }
 
     for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
@@ -2850,13 +2900,24 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
     {
         int32_t const toStep = b.stepTele < 0 ? stepPointDist : INT32_MAX;
 
-        if ((b.stepAction & NAV_ACT_OPEN) && toStep < 900)
+        // A door right behind a sill has to be opened from down here: there is no room to get up first.
+        int32_t doorSect = (b.stepAction & NAV_ACT_OPEN) ? b.stepSect : -1;
+        for (int32_t i = 0; (b.stepAction & NAV_ACT_JUMP) && doorSect < 0 && i + 1 < b.pathLen; ++i)
+            if (b.pathWall[i] == b.stepWall && b.stepWall >= 0 && (b.pathAction[i + 1] & NAV_ACT_OPEN))
+            {
+                vec2_t const p = Nav_WallMid(b.pathWall[i]), q = Nav_WallMid(b.pathWall[i + 1]);
+                if (FindDistance2D(p.x - q.x, p.y - q.y) < 164)
+                    doorSect = b.pathSect[i + 1];
+            }
+        int32_t const sill = doorSect >= 0 && doorSect != b.stepSect;
+
+        if (doorSect >= 0 && toStep < 900)
         {
             // Face the door to use it, and tap the use button; not while it moves, nor once it is
             // open or opening (bit 0x8000; a ceiling door would close again on the bot).
             if (!(targetAlive && b.targetVisible))
                 faceAng = stepPointAng;
-            sectortype *const door = &sector[b.stepSect];
+            sectortype *const door = &sector[doorSect];
             int32_t moving = GetAnimationGoal(&door->ceilingz) >= 0 || GetAnimationGoal(&door->floorz) >= 0;
             for (int32_t w = door->wallptr; (door->lotag & 0xff) == ST_9_SLIDING_ST_DOOR && w < door->wallptr + door->wallnum; ++w)
                 moving |= GetAnimationGoal(&wall[w].x) >= 0 || GetAnimationGoal(&wall[w].y) >= 0;
@@ -2878,19 +2939,33 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
                 b.openTimer = 0;
             }
         }
+        if ((b.stepAction & NAV_ACT_BREAK) && toStep < 700)
+        {
+            if (!(targetAlive && b.targetVisible))
+                faceAng = stepPointAng;
+            if (klabs(G_GetAngleDelta(facing, stepPointAng)) < 100 && Nav_Breakable(b.stepWall))
+                out->bits |= BIT(SK_QUICK_KICK);
+        }
+        // Up into a vent: jump, and crouch once on its edge (both together don't jump).
+        int32_t const onEdge = ps->on_ground && ps->truefz - ps->pos.z > PHEIGHT + NAV_STEP_HEIGHT;
+        int32_t const crouch = (b.stepAction & NAV_ACT_CROUCH) && (!(b.stepAction & NAV_ACT_JUMP) || onEdge);
         // (at the step's foot the point is 164 + 192 units away)
-        if ((b.stepAction & NAV_ACT_JUMP) && toStep < 448 && b.jumpTimer <= 0)
+        if ((b.stepAction & NAV_ACT_JUMP) && toStep < 448 && b.jumpTimer <= 0 && !crouch && !sill)
         {
             out->bits |= BIT(SK_JUMP);
             b.jumpTimer = 12;
         }
-        if ((b.stepAction & NAV_ACT_CROUCH) && toStep < 512 && !(b.stepAction & NAV_ACT_JUMP))  // both together don't jump
+        if (crouch && toStep < 512)
             out->bits |= BIT(SK_CROUCH);
         if (b.stepAction & NAV_ACT_DIVE)
             out->bits |= BIT(SK_CROUCH);
         if (b.stepAction & NAV_ACT_SURFACE)
             out->bits |= BIT(SK_JUMP);
     }
+
+    // Under a low ceiling a player who stands is held at every seam between two sectors.
+    if (!underwater && !(b.stepAction & NAV_ACT_JUMP) && ps->truefz - ps->truecz < NAV_STAND_HEIGHT)
+        out->bits |= BIT(SK_CROUCH);
 
     // Underwater: jump swims up and crouch swims down. Swim to the height of the next opening,
     // of the item or of the enemy; go up for air before drowning.
@@ -2941,6 +3016,7 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
             if (ps->knee_incs == 0 && ps->access_incs == 0 && b.unstickTics <= 0)
             {
                 ++b.stuckLevel;
+                b.stuckClock = g_moveThingsCount;
                 if (b.noWay && b.stuckLevel > 1)
                     b.stuckLevel = 4;
                 ++s_botStuckEvents[botNum];
@@ -2971,7 +3047,8 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
                             DMLOG(2, "%s gives up on wall %d (penalty now %d)\n", DukeMatch_PlayerName(botNum), b.stepWall,
                                   s_navWallPenalty[b.stepWall]);
                         }
-                        DukeBot_AvoidSprite(b, b.goalSprite);
+                        // (an enemy in this sector, and no way to him within it)
+                        DukeBot_AvoidSprite(b, b.goalKind == BOTGOAL_ENEMY && b.stepWall < 0 ? g_player[b.goalPlayer].ps->i : b.goalSprite);
                         b.goalKind = BOTGOAL_NONE;
                         b.replanTimer = 0;
                         b.detourValid = 0;
@@ -2984,8 +3061,10 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
     else
     {
         b.stuckTimer = 0;
-        b.stuckLevel = 0;
         b.stuckPos = ps->pos;
+        // Stepping aside is not getting on: the next try may end at the same place.
+        if ((int32_t)(g_moveThingsCount - b.stuckClock) > REALGAMETICSPERSEC * 4)
+            b.stuckLevel = 0;
     }
 
     if (b.unstickTics > 0)
