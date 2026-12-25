@@ -504,6 +504,14 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
     {
         pPrimary->got_access |= pDisconnected->got_access;
         pDisconnected->got_access = 0;
+
+        // The level still ends when the player who triggered its end leaves during the countdown.
+        if (pDisconnected->timebeforeexit > 1 && pPrimary->timebeforeexit == 0)
+        {
+            pPrimary->timebeforeexit  = pDisconnected->timebeforeexit;
+            pPrimary->customexitsound = pDisconnected->customexitsound;
+        }
+        pDisconnected->timebeforeexit = 0;
     }
 
     for (int i = viewIndex; i + 1 < g_splitScreenActivePlayerCount; ++i)
