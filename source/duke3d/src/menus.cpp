@@ -5280,6 +5280,40 @@ static void Menu_DrawSplitScreenHelp(const vec2_t origin)
 }
 #endif
 
+// What is being played, in one or two short lines, for the pause menus.
+void Menu_GetPauseModeLabel(char * const line1, char * const line2, int32_t const size)
+{
+    line1[0] = line2[0] = '\0';
+
+    // A campaign never respawns items. One started from the command line has coop 0 too.
+    if (ud.coop != 1 && ud.respawn_items)
+    {
+        Bsnprintf(line1, size, "%s", localeLookup("Duke Match"));
+        return;
+    }
+
+    char const * const mode = localeLookup(ud.multimode > 1 || G_HaveSplitScreen() ? "Cooperative" : "Single Player");
+    int32_t const skill = ud.player_skill - 1;
+
+    if ((unsigned)skill < MAXSKILLS && g_skillNames[skill][0])
+        Bsnprintf(line1, size, "%s - %s", mode, localeLookup(g_skillNames[skill]));
+    else
+        Bsnprintf(line1, size, "%s", mode);
+}
+
+// At the screen's top left, above the logo.
+static void Menu_DrawPauseModeLabel(void)
+{
+    char lines[2][64];
+    Menu_GetPauseModeLabel(lines[0], lines[1], sizeof(lines[0]));
+
+    int32_t const zoom = 26214;
+    for (int32_t i = 0; i < 2 && lines[i][0]; ++i)
+        G_ScreenText(MF_Redfont.tilenum, 5<<16, (4<<16) + i * (15<<15), zoom, 0, 0, lines[i], 0, MF_Redfont.pal, 2|8|16|RS_ALIGN_L|ROTATESPRITE_FULL16, 0,
+                     MF_Redfont.emptychar.x, MF_Redfont.emptychar.y, MF_Redfont.between.x, MF_Redfont.between.y,
+                     MF_Redfont.textflags, 0, 0, xdim-1, ydim-1);
+}
+
 static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
 {
     int32_t i, j, l = 0;
@@ -5287,6 +5321,8 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
     switch (cm)
     {
     case MENU_MAIN_INGAME:
+        if (!FURY)
+            Menu_DrawPauseModeLabel();
         l += 4;
         fallthrough__;
     case MENU_MAIN:
@@ -7737,7 +7773,8 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
             G_CaptureSaveShot(65536);
     }
 
-    if (entry == &ME_MAIN_QUIT || entry == &ME_MAIN_QUITGAME)
+    // Quit on the title screen goes on to MENU_QUIT, which asks first.
+    if (entry == &ME_MAIN_QUITGAME)
         G_GameExit();
 
     if (entry == &ME_MAIN_QUITTOTITLE)
@@ -12293,14 +12330,30 @@ static void Menu_RunInput(Menu_t *cm)
 
                 if (!entryActivated && (I_ReturnTrigger() || I_EscapeTrigger() || Menu_RunInput_MouseReturn()))
                 {
+                    bool const keyboardMouse = KB_KeyPressed(sc_Escape) || (MOUSE_GetButtons() & M_RIGHTBUTTON);
+                    bool const padStart = !keyboardMouse && I_EscapeTrigger();
+                    bool const padBack = !keyboardMouse && !padStart && I_ReturnTrigger();
+
                     I_ReturnTriggerClear();
                     I_EscapeTriggerClear();
                     m_mousecaught = 1;
 
                     if (cm->menuID == MENU_MAIN && (g_player[myconnectindex].ps->gm & MODE_GAME) == 0)
                     {
-                        g_noLogoAnim = 0;
-                        G_DisplayLogo();
+                        // On the title, a pad's START opens the highlighted entry like A, and B does nothing.
+                        if (padStart)
+                        {
+                            if (currentry != nullptr && currentry->type == Link && !(currentry->flags & MEF_Disabled))
+                            {
+                                Menu_RunInput_EntryLink_Activate(currentry);
+                                S_PlaySound(PISTOL_BODYHIT);
+                            }
+                        }
+                        else if (!padBack)
+                        {
+                            g_noLogoAnim = 0;
+                            G_DisplayLogo();
+                        }
                     }
                     else
                     {
