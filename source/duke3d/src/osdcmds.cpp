@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "cheats.h"
 #include "cmdline.h"
 #include "demo.h"  // g_firstDemoFile[]
+#include "dukematch.h"
 #include "duke3d.h"
 #include "menus.h"
 //#include "minicoro.h"
@@ -1598,6 +1599,7 @@ static int osdcmd_locale(osdcmdptr_t parm)
 int32_t registerosdcommands(void)
 {
     FX_InitCvars();
+    DukeMatch_RegisterOsdCommands();
 
     static osdcvardata_t cvars_game[] =
     {

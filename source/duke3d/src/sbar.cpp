@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "duke3d.h"
 #include "compat.h"
 #include "sbar.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 int32_t althud_flashing = 1;
@@ -887,7 +888,7 @@ void G_DrawStatusBar(int32_t snum)
 
     if (videoGetRenderMode() >= REND_POLYMOST) pus = NUMPAGES;   // JBF 20040101: always redraw in GL
 
-    if (!G_HaveSplitScreen() && (g_netServer || ud.multimode > 1) && ((g_gametypeFlags[ud.coop] & GAMETYPE_FRAGBAR)))
+    if (!G_HaveSplitScreen() && !g_dukeMatchMode && (g_netServer || ud.multimode > 1) && ((g_gametypeFlags[ud.coop] & GAMETYPE_FRAGBAR)))
     {
         if (pus)
             G_DrawFrags();

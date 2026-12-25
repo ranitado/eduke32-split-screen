@@ -78,5 +78,6 @@ extern int32_t G_GetSavedSplitScreenInputOwner(int32_t input); // -1: nobody
 extern void G_LendKeyboardToPlayer(int32_t playerNum);
 // The player who has the keyboard only while this pad is off, or -1.
 extern int32_t G_GetPlayerAwaitingPad(int32_t input);
+extern void G_RefreshSplitScreenPlayers(void);  // after the bots of a Duke Match changed
 
 #endif

@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "osdcmds.h"
 #include "savegame.h"
 #include "scriplib.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 #include "vfs.h"
 
@@ -941,7 +942,7 @@ static void P_AddWeaponMaybeSwitch(DukePlayer_t * const ps, int const weaponNum)
     int const playerNum = P_Get(ps->i);
 
 #ifdef SPLITSCREEN_MOD_HACKS
-    if (G_HaveSplitScreen())
+    if (G_HaveSplitScreen() && !DukeMatch_IsBot(playerNum))
         ps->weaponswitch = G_GetLocalPlayerWeaponSwitchSetting(playerNum);
 #endif
 
@@ -1344,7 +1345,7 @@ static int32_t VM_ResetPlayer(int const playerNum, int32_t vmFlags, int32_t cons
             CAMERACLOCK = (int32_t) totalclock;
         }
 
-        if (g_fakeMultiMode)
+        if (RedSplit_LocalMatch())
             P_ResetMultiPlayer(playerNum);
 #ifndef NETCODE_DISABLE
         if (g_netServer)
@@ -4815,7 +4816,9 @@ breakfor:
                                 case CON_SOUND: A_PlaySound((int16_t)soundNum, vm.spriteNum);
                             }
                             dispatch();
-                        case CON_GLOBALSOUND: A_PlaySound((int16_t)soundNum, g_player[screenpeek].ps->i); dispatch();
+                        case CON_GLOBALSOUND:  // what a bot picks up is heard where the bot is
+                            A_PlaySound((int16_t)soundNum, DukeMatch_IsBot(vm.playerNum) ? vm.pPlayer->i : g_player[screenpeek].ps->i);
+                            dispatch();
                         case CON_STOPSOUND:
                             if (S_CheckSoundPlaying(soundNum))
                                 S_StopSound((int16_t)soundNum);

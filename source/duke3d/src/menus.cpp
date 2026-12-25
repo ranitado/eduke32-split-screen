@@ -42,6 +42,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "music.h"
 #include "sbar.h"
 #include "joystick.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 #ifdef EDUKE32_UWP
@@ -4747,7 +4748,7 @@ static void Menu_Pre(MenuID_t cm)
     {
     case MENU_MAIN_INGAME:
         MEF_MainMenu.marginBottom = 2<<16;
-        MenuEntry_DisableOnCondition(&ME_MAIN_SAVEGAME, ud.recstat == 2);
+        MenuEntry_DisableOnCondition(&ME_MAIN_SAVEGAME, ud.recstat == 2 || g_dukeMatchMode);
         MenuEntry_DisableOnCondition(&ME_MAIN_QUITTOTITLE, g_netServer || numplayers > 1);
         MenuEntry_HideOnCondition(&ME_MAIN_LEVELS, !Menu_CanUseReplayLevels());
         fallthrough__;
@@ -4757,7 +4758,7 @@ static void Menu_Pre(MenuID_t cm)
 
     {
         bool const splitScreenMultiplayer = G_HaveSplitScreen() || G_GetConfiguredSplitScreenPlayerCount() > 1;
-        bool const realMultiplayer = g_netServer || g_netClient || (ud.multimode > 1 && !g_fakeMultiMode && !splitScreenMultiplayer);
+        bool const realMultiplayer = g_netServer || g_netClient || (ud.multimode > 1 && !g_fakeMultiMode && !splitScreenMultiplayer && !g_dukeMatchMode);
 
         if (realMultiplayer && ud.recstat != 2)
         {
@@ -7453,6 +7454,8 @@ static int32_t Menu_GetSelectedSimpleLevel(void)
 
 static void Menu_ApplySimpleGameMode(int32_t const mode)
 {
+    DukeMatch_EndForMenu("a new game");
+
     int const localPlayerCount = mode == MENU_SIMPLE_GAMEMODE_SINGLE ? 1 : Menu_GetPendingLocalPlayerCount();
 
     if (mode == MENU_SIMPLE_GAMEMODE_SINGLE)

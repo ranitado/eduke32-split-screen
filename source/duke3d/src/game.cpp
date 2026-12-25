@@ -44,6 +44,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sbar.h"
 #include "screens.h"
 #include "sounds.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 #include "splitscreen_input.h"
 
@@ -5408,6 +5409,12 @@ void G_HandleLocalKeys(void)
                 KB_ClearKeyDown(sc_F2);
 
 FAKE_F2:
+                if (g_dukeMatchMode)
+                {
+                    G_SavePlayerMaybeMulti(g_lastusersave);  // says that a match can't be saved
+                    return;
+                }
+
                 if (sprite[myplayer.i].extra <= 0)
                 {
                     P_DoQuote(QUOTE_SAVE_DEAD, &myplayer);
@@ -5624,7 +5631,7 @@ FAKE_F3:
         P_DoQuote(QUOTE_RUN_MODE_OFF + ud.auto_run, &myplayer);
     }
 
-    if (BUTTON(gamefunc_Map))
+    if (BUTTON(gamefunc_Map) && !g_dukeMatchMode)
     {
         CONTROL_ClearButton(gamefunc_Map);
         G_ToggleAutomap(mapPlayer);
@@ -6774,6 +6781,8 @@ void G_UpdatePlayerFromMenu(void)
 
 void G_BackToMenu(void)
 {
+    DukeMatch_EndForMenu("back to the menu");
+
     boardfilename[0] = 0;
     if (ud.recstat == 1) G_CloseDemoWrite();
     ud.warp_on = 0;
@@ -7086,7 +7095,7 @@ void drawframe_do(void)
 
     int const smoothratio = calc_smoothratio(totalclock, ototalclock);
 
-    screenpeek = myconnectindex;
+    screenpeek = DukeMatch_ViewPlayer();
 
     bool const splitScreenRendered = G_DrawSplitScreenRooms(smoothratio);
     if (!splitScreenRendered)
@@ -7649,6 +7658,7 @@ MAIN_LOOP_RESTART:
         q = 0;
 
     Menu_Change(MENU_MAIN);
+    DukeMatch_EndForMenu("title screen");
 
     if (g_missingAddonNum != ADDON_NONE && ud.warp_on == 0)
     {
@@ -7689,6 +7699,8 @@ MAIN_LOOP_RESTART:
         g_splitScreenResumeNewGame = 0;
         Menu_ResumeNewGameAfterAddonRelaunch(gameMode, playerCount, volumeNum, levelNum, skillNum);
     }
+    else if (DukeMatch_ConsumeCommandLineStart())
+        ud.warp_on = 2;  // it is running already
 
     if(g_netClient)
     {
@@ -7777,6 +7789,8 @@ MAIN_LOOP_RESTART:
             g_quickExit = 1;
             G_GameExit();
         }
+
+        DukeMatch_MainLoopUpdate();
 
         //if (g_restartFrameRoutine)
         //{
@@ -7975,7 +7989,13 @@ int G_DoMoveThings(void)
         randomseed = ticrandomseed;
 
     for (bssize_t TRAVERSE_CONNECT(i))
+        if (DukeMatch_BotControlsPlayer(i))
+            DukeBot_GetInput(i, &inputfifo[0][i]);
+
+    for (bssize_t TRAVERSE_CONNECT(i))
         Bmemcpy(&g_player[i].input, &inputfifo[(g_netServer && myconnectindex == i)][i], sizeof(input_t));
+
+    DukeMatch_Tick();
 
     G_UpdateInterpolations();
 

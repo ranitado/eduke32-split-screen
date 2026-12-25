@@ -238,6 +238,8 @@
     <ClInclude Include="..\..\source\duke3d\src\cheats.h" />
     <ClInclude Include="..\..\source\duke3d\src\cmdline.h" />
     <ClInclude Include="..\..\source\duke3d\src\common_game.h" />
+    <ClInclude Include="..\..\source\duke3d\src\dukematch.h" />
+    <ClInclude Include="..\..\source\duke3d\src\dukematch_compat.h" />
     <ClInclude Include="..\..\source\duke3d\src\demo.h" />
     <ClInclude Include="..\..\source\duke3d\src\events_defs.h" />
     <ClInclude Include="..\..\source\duke3d\src\game.h" />
@@ -285,6 +287,7 @@
     <ClCompile Include="..\..\source\duke3d\src\cmdline.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\config.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\common.cpp" />
+    <ClCompile Include="..\..\source\duke3d\src\dukematch.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\demo.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\dnames.cpp" />
     <ClCompile Include="..\..\source\duke3d\src\game.cpp" />

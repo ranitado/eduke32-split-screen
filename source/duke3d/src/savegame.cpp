@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "prlights.h"
 #include "md4.h"
 #include "savegame.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 #include "vfs.h"
@@ -638,6 +639,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
 
             VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
+            DukeMatch_EndForMenu("loading a saved game");
             G_ApplyLocalSavePlayers(numplayers, (1u << numplayers) - 1);
 
             Net_WaitForServer();
@@ -815,6 +817,7 @@ int32_t G_LoadPlayer(savebrief_t & sv)
     VM_OnEvent(EVENT_PRELOADGAME, g_player[screenpeek].ps->i, screenpeek);
 
     // some setup first
+    DukeMatch_EndForMenu("loading a saved game");
     G_ApplyLocalSavePlayers(h.numplayers, h.getPlayerMask());
     if (h.playerMask)
         g_splitScreenStartedAlone = !(h.playerMask & 128);
@@ -1277,7 +1280,7 @@ saveproblem:
 
 int32_t G_LoadPlayerMaybeMulti(savebrief_t & sv)
 {
-    if (g_netServer || g_netClient || (ud.multimode > 1 && !G_CanUseLocalSavePlayerCount(ud.multimode)))
+    if (g_netServer || g_netClient || (ud.multimode > 1 && !g_dukeMatchMode && !G_CanUseLocalSavePlayerCount(ud.multimode)))
     {
         Bstrcpy(apStrings[QUOTE_RESERVED4], "Multiplayer Loading Not Yet Supported");
         P_DoQuote(QUOTE_RESERVED4, g_player[myconnectindex].ps);
@@ -1296,6 +1299,16 @@ int32_t G_LoadPlayerMaybeMulti(savebrief_t & sv)
 
 void G_SavePlayerMaybeMulti(savebrief_t & sv, bool isAutoSave)
 {
+    if (g_dukeMatchMode)
+    {
+        if (!isAutoSave)
+        {
+            Bstrcpy(apStrings[QUOTE_RESERVED4], "A Duke Match can't be saved");
+            P_DoQuote(QUOTE_RESERVED4, g_player[myconnectindex].ps);
+        }
+        return;
+    }
+
     CONFIG_WriteSetup(2);
     int32_t const savePlayerCount = G_GetCurrentLocalSavePlayerCount();
 

@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "build.h"
 #include "cmdline.h"
 #include "duke3d.h"
+#include "dukematch.h"
 #include "global.h"
 #include "input.h"
 #include "config.h"

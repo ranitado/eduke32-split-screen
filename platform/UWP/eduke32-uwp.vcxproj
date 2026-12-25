@@ -503,6 +503,9 @@
     <ClCompile Include="..\..\source\duke3d\src\common.cpp">
       <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\..\source\duke3d\src\dukematch.cpp">
+      <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\..\source\duke3d\src\demo.cpp">
       <ObjectFileName>$(IntDir)duke3d\</ObjectFileName>
     </ClCompile>
