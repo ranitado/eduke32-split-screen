@@ -1103,7 +1103,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
     VM_OnEvent(EVENT_DISPLAYSTART, pPlayer->i, playerNum);
 
-    if ((ud.overhead_on == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
+    if ((G_GetAutomapMode(playerNum) == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
     {
         if (g_screenCapture && pPlayer->cursectnum == -1)
             LOG_F(ERROR, "Unable to capture screenshot for savegame because player cursectnum is -1!");
@@ -5600,17 +5600,7 @@ FAKE_F3:
     if (BUTTON(gamefunc_Map))
     {
         CONTROL_ClearButton(gamefunc_Map);
-        if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
-        {
-            ud.overhead_on = ud.last_overhead;
-            ud.last_overhead = 0;
-        }
-        else
-        {
-            ud.overhead_on++;
-            if (ud.overhead_on == 3) ud.overhead_on = 0;
-            ud.last_overhead = ud.overhead_on;
-        }
+        G_ToggleAutomap(myconnectindex);
 
 #ifdef __ANDROID__
         if (ud.overhead_on == 1)

@@ -35,6 +35,7 @@ static constexpr int32_t MAX_LOCAL_SPLITSCREEN_PLAYERS = 4;
 static int32_t g_splitScreenConfiguredPlayerCount = 0;
 static int32_t g_splitScreenActivePlayerCount = 0;
 static int32_t g_splitScreenActivePlayers[MAX_LOCAL_SPLITSCREEN_PLAYERS] = { 0, 1, 2, 3 };
+static uint8_t g_playerAutomapMode[MAXPLAYERS];  // of players 2 to 4; player 1's is ud.overhead_on, which mods know
 
 static int32_t G_GetRequestedFakeMultiplayerCount(void)
 {
@@ -381,6 +382,7 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
 
     P_ResetPlayer(playerNum);
     P_ResetMultiPlayer(playerNum);
+    g_playerAutomapMode[playerNum] = 0;
     g_player[playerNum].ps->actors_killed = 0;
     g_player[playerNum].ps->secret_rooms = 0;
     if (playerNum != myconnectindex)
@@ -581,6 +583,36 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
     }
 
     return 0;
+}
+
+// 0: closed, 1: over the view, 2: only the map
+int32_t G_GetAutomapMode(int32_t const playerNum)
+{
+    if (playerNum == myconnectindex || (unsigned)playerNum >= MAXPLAYERS || !G_HaveSplitScreen())
+        return ud.overhead_on;
+
+    return g_playerAutomapMode[playerNum];
+}
+
+// The Map button of a player.
+void G_ToggleAutomap(int32_t const playerNum)
+{
+    if (playerNum != myconnectindex)
+    {
+        if ((unsigned)playerNum < MAXPLAYERS)
+            g_playerAutomapMode[playerNum] = (g_playerAutomapMode[playerNum] + 1) % 3;
+    }
+    else if (ud.last_overhead != ud.overhead_on && ud.last_overhead)
+    {
+        ud.overhead_on = ud.last_overhead;
+        ud.last_overhead = 0;
+    }
+    else
+    {
+        ud.overhead_on++;
+        if (ud.overhead_on == 3) ud.overhead_on = 0;
+        ud.last_overhead = ud.overhead_on;
+    }
 }
 
 // The halves of the vertical two-player split. Everything that depends on the shape of a view asks this
