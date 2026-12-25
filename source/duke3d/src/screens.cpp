@@ -1755,7 +1755,7 @@ void G_DisplayRest(int32_t smoothratio)
 
     if (ud.camerasprite == -1)
     {
-        if (ud.overhead_on != 2 || haveSplitScreen)
+        if (G_GetAutomapMode(screenpeek) != 2 || haveSplitScreen)
         {
             if (!haveSplitScreen && !survivalAway)
             {
@@ -1772,7 +1772,7 @@ void G_DisplayRest(int32_t smoothratio)
             G_MoveClouds();
         }
 
-        if (!haveSplitScreen && ud.overhead_on > 0)
+        if (!haveSplitScreen && G_GetAutomapMode(screenpeek) > 0)
             G_DrawAutomap(pp, nullptr);
     }
 
@@ -1874,7 +1874,7 @@ void G_DisplayRest(int32_t smoothratio)
         }
     }
 
-    if (I_EscapeTrigger() && ud.overhead_on == 0
+    if (I_EscapeTrigger() && G_GetAutomapMode(myconnectindex) == 0
         && ud.show_help == 0
         && g_player[myconnectindex].ps->newowner == -1)
     {
@@ -1975,7 +1975,7 @@ void G_DisplayRest(int32_t smoothratio)
     G_PrintFPS();
 
     // JBF 20040124: display level stats in screen corner
-    if (ud.overhead_on != 2 && ud.levelstats && VM_OnEvent(EVENT_DISPLAYLEVELSTATS, g_player[screenpeek].ps->i, screenpeek) == 0)
+    if (G_GetAutomapMode(screenpeek) != 2 && ud.levelstats && VM_OnEvent(EVENT_DISPLAYLEVELSTATS, g_player[screenpeek].ps->i, screenpeek) == 0)
     {
         auto const myps = g_player[myconnectindex].ps;
 

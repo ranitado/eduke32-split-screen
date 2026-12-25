@@ -1122,7 +1122,10 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
 
     VM_OnEvent(EVENT_DISPLAYSTART, pPlayer->i, playerNum);
 
-    if ((G_GetAutomapMode(playerNum) == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
+    // (the map of the player whose view this is, not of the team mate that player watches)
+    int const viewer = g_survivalViewer >= 0 ? g_survivalViewer : playerNum;
+
+    if ((G_GetAutomapMode(viewer) == 2 && !automapping) || ud.show_help || (pPlayer->cursectnum == -1 && videoGetRenderMode() != REND_CLASSIC))
     {
         if (g_screenCapture && pPlayer->cursectnum == -1)
             LOG_F(ERROR, "Unable to capture screenshot for savegame because player cursectnum is -1!");
@@ -5639,7 +5642,7 @@ FAKE_F3:
         }
     }
 
-    if (I_EscapeTrigger() && ud.overhead_on && myplayer.newowner == -1)
+    if (I_EscapeTrigger() && G_GetAutomapMode(myconnectindex) && myplayer.newowner == -1)
     {
         I_EscapeTriggerClear();
         ud.last_overhead = ud.overhead_on;

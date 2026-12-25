@@ -814,6 +814,10 @@ int32_t G_GetSplitScreenViewport(int32_t const viewIndex, splitscreen_viewport_t
 // 0: closed, 1: over the view, 2: only the map
 int32_t G_GetAutomapMode(int32_t const playerNum)
 {
+    // (a match has none: its button shows the scoreboard; dead in Survival you look through a camera)
+    if (g_dukeMatchMode || Survival_HideCrosshair(playerNum))
+        return 0;
+
     if (playerNum == myconnectindex || (unsigned)playerNum >= MAXPLAYERS || !G_HaveSplitScreen())
         return ud.overhead_on;
 
@@ -823,6 +827,9 @@ int32_t G_GetAutomapMode(int32_t const playerNum)
 // The Map button of a player.
 void G_ToggleAutomap(int32_t const playerNum)
 {
+    if (g_dukeMatchMode)
+        return;
+
     if (playerNum != myconnectindex)
     {
         if ((unsigned)playerNum < MAXPLAYERS)
