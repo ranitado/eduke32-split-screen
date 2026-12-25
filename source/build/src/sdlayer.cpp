@@ -1088,6 +1088,7 @@ static void joyUseGamepad(int32_t const slot)
 }
 
 // A joystick SDL knows no layout for gets the usual one of USB pads: only game controllers can play.
+// Not wheels, throttles and the like: a stick that doesn't rest in the middle would move the menus by itself.
 static void joyAddGenericMapping(int32_t const index)
 {
     SDL_Joystick *const stick = SDL_JoystickOpen(index);
@@ -1097,11 +1098,14 @@ static void joyAddGenericMapping(int32_t const index)
     int const numAxes    = SDL_JoystickNumAxes(stick);
     int const numButtons = SDL_JoystickNumButtons(stick);
     int const numHats    = SDL_JoystickNumHats(stick);
+    auto const type      = SDL_JoystickGetType(stick);
+    bool const centered  = klabs(SDL_JoystickGetAxis(stick, 0)) < 8000 && klabs(SDL_JoystickGetAxis(stick, 1)) < 8000;
     char guid[64];
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(stick), guid, sizeof(guid));
     SDL_JoystickClose(stick);
 
-    if (numAxes < 2 || numButtons < 4)
+    if (numAxes < 2 || numButtons < 4 || !centered || type == SDL_JOYSTICK_TYPE_WHEEL || type == SDL_JOYSTICK_TYPE_FLIGHT_STICK
+        || type == SDL_JOYSTICK_TYPE_THROTTLE)
         return;
 
     char const *const buttons = numButtons >= 12 ? "x:b0,a:b1,b:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
