@@ -35,9 +35,9 @@ the Duke Nukem 64 (Rednukem) split-screen port.
   any exit or unhandled exception.
 - The frame-rate cap (`r_maxfps -1`) follows the HDMI output's refresh rate on Xbox, and
   60 Hz elsewhere: SDL's WinRT display modes don't report a usable rate.
-- Split-screen input defaults to controllers: pad 1 is player 1, pad 2 is player 2, and so
-  on (the desktop builds give player 1 the keyboard and mouse). Players can still be
-  reassigned in the menu.
+- Split-screen input defaults to controllers: the pad that starts the game is player 1, and
+  the others join in order. A keyboard is offered only after a key is pressed on it. Players
+  can still be reassigned in the menu.
 
 ### Where files live on the console
 

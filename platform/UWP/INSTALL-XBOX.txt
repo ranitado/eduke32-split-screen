@@ -1,4 +1,4 @@
-Duke Nukem 3D Split-Screen v0.7 for Xbox Series X|S
+Duke Nukem 3D Split-Screen v0.8 for Xbox Series X|S
 ===================================================
 
 A homebrew app for Xbox consoles in Developer Mode (not the Microsoft Store).
@@ -7,7 +7,7 @@ WHAT YOU NEED
 -------------
 - An Xbox Series X|S in Developer Mode, and a PC on the same network.
   (Tested on Xbox Series S. Series X and Xbox One have not been tested.)
-- The .msix and .appx files in this ZIP: eduke32-split-screen-v0.7.msix and
+- The .msix and .appx files in this ZIP: eduke32-split-screen-v0.8.msix and
   Microsoft.VCLibs.x64.14.00.appx.
 - DUKE3D.GRP from your own copy of Duke Nukem 3D (Atomic Edition or 1.3D).
   Where to find it:
@@ -27,7 +27,7 @@ INSTALL
    https://192.168.1.20:11443
 2. On the PC, open that address in a browser. At the certificate warning choose
    Advanced > Continue (the console uses its own certificate).
-3. In "My games & apps" choose Add. Pick eduke32-split-screen-v0.7.msix and
+3. In "My games & apps" choose Add. Pick eduke32-split-screen-v0.8.msix and
    choose Next. Pick Microsoft.VCLibs.x64.14.00.appx and choose Start. Wait until
    it finishes.
 4. On the Xbox, in Dev Home, highlight "Duke Nukem 3D Split-Screen", press the
@@ -60,10 +60,10 @@ and Duke: Nuclear Winter.
 2. Upload the files to the same LocalState folder as DUKE3D.GRP (step 6), or
    put them in DukeSplitScreen on the USB drive and start the game. Put the
    files themselves there, not their folders: subfolders are ignored.
-3. In the game choose New Game, then Single Player, Cooperative or DukeMatch
-   (and the number of players), then Extra Content, the add-on and the skill.
-   The game restarts with the add-on loaded. An add-on whose file is missing is
-   greyed out.
+3. In the game choose New Game, then Single Player or Cooperative (and the
+   number of players), then Extra Content, the add-on and the skill. The game
+   restarts with the add-on loaded, and from then on New Game > Duke Match offers
+   the add-on's maps. An add-on whose file is missing is greyed out.
 
 UPDATE
 ------

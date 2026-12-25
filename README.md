@@ -12,9 +12,11 @@ https://voidpoint.io/terminx/eduke32
 
 ## What This Adds
 
-- Native local split-screen for 2, 3, and 4 players.
+- Native local split-screen for 2, 3, and 4 players, with a horizontal or vertical split for two.
 - Gamepad-focused local multiplayer, with per-player controller and player setup.
 - Cooperative save/load support.
+- Duke Match for 1-4 players with up to 10 Duke Bots (experimental).
+- Survival, ten waves of enemies for 1-4 players on five maps (experimental).
 - Optional Extra Content support for Duke Caribbean, Duke It Out in D.C., and Nuclear Winter when the user provides the required legal addon files.
 - Various general adjustments to improve the overall experience in both single-player and split-screen co-op.
 
@@ -32,7 +34,7 @@ Optional Extra Content packs also require the user to provide their own legal ad
 
 ## Installing the Windows Release
 
-1. Download `eduke32-split-screen-v0.7-windows-x64.zip` from the GitHub release.
+1. Download `eduke32-split-screen-v0.8-windows-x64.zip` from the GitHub release.
 2. Extract it to a new folder.
 3. Copy your legal `DUKE3D.GRP` into that same folder (see
    [Where to find DUKE3D.GRP](#where-to-find-duke3dgrp)).
@@ -54,8 +56,8 @@ Do not copy old `eduke32.cfg` files into the release folder unless you want to k
 You need an Xbox in Developer Mode and a PC on the same network. The same steps are in
 `INSTALL-XBOX.txt` inside the Xbox ZIP.
 
-1. Download `eduke32-split-screen-v0.7-xbox.zip` from the GitHub release and extract it on the PC.
-   It has the game (`eduke32-split-screen-v0.7.msix`), a runtime the game needs
+1. Download `eduke32-split-screen-v0.8-xbox.zip` from the GitHub release and extract it on the PC.
+   It has the game (`eduke32-split-screen-v0.8.msix`), a runtime the game needs
    (`Microsoft.VCLibs.x64.14.00.appx`) and these steps (`INSTALL-XBOX.txt`).
 2. On the Xbox, open **Dev Home** → **Remote Access Settings** and tick **Enable Xbox Device
    Portal**. Dev Home shows its address, for example `https://192.168.1.20:11443`.
@@ -100,9 +102,9 @@ need their files from your own copy. Megaton Edition has them in
    - **Windows:** into the game folder, next to `DUKE3D.GRP`.
    - **Xbox:** upload them to the same **LocalState** folder as `DUKE3D.GRP` (step 7 above), or
      put them in `DukeSplitScreen` on the USB drive and start the game. Subfolders are ignored.
-2. In the game choose **New Game**, then **Single Player**, **Cooperative** or **DukeMatch** (and
-   the number of players), then **Extra Content**, the add-on and the skill. The game restarts
-   with the add-on loaded and starts it.
+2. In the game choose **New Game**, then **Single Player** or **Cooperative** (and the number of
+   players), then **Extra Content**, the add-on and the skill. The game restarts with the add-on
+   loaded and starts it. From then on **New Game** > **Duke Match** offers the add-on's maps.
 
 An add-on whose files are missing is greyed out, and selecting it says which file to add.
 
@@ -130,8 +132,10 @@ Controls can be changed from the in-game menus. Player 1 settings are available 
 
 ## Split-Screen Notes
 
-- Cooperative and DukeMatch are intended for local split-screen.
-- Use `Assign Input` to choose which player receives keyboard/mouse or each gamepad. Player 1 can optionally use keyboard/mouse plus a gamepad.
+- The controller that starts the game is player 1. Other players join with `Start` on a free controller.
+- If a controller goes off, the game pauses. Its player can go on with the same controller or any free one.
+- `Player Input` chooses which player gets the keyboard/mouse or each gamepad. Player 1 can optionally use keyboard/mouse plus a gamepad.
+- With two players, `Display Setup` > `2P Split` puts the views one above the other or side by side.
 - Savegames show the player count and support split-screen cooperative sessions.
 
 ## Legal

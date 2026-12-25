@@ -4116,7 +4116,10 @@ void DukeMatch_OnHumanJoined(int32_t const playerNum)
     for (int32_t i = 0; i < MAXPLAYERS; ++i)
         g_player[i].frags[playerNum] = 0;
 
-    s_lives[playerNum] = g_redSplitDukeMatchType == DM_TYPE_SURVIVOR ? max<int32_t>(g_redSplitDukeMatchLimit, 1) : 0;
+    // Survivor: s_lives keeps what whoever played there had left (all of them if nobody did), so that leaving and coming
+    // back gives no new lives. Someone who was out comes back with the last one.
+    if (g_redSplitDukeMatchType == DM_TYPE_SURVIVOR)
+        s_lives[playerNum] = max<int32_t>(s_lives[playerNum], 1);
     s_statShots[playerNum] = s_statHits[playerNum] = s_statQuickHits[playerNum] = s_statEngagedTics[playerNum] = 0;
     s_deadTics[playerNum] = 0;
     s_wantsRespawn[playerNum] = 0;

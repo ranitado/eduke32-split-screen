@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8
+
+- New Duke Match (experimental): 1-4 players against each other and against up to 10 Duke Bots with four skill levels. Normal, time limit, kill count and survivor matches, a scoreboard (hold BACK, or Tab) and automatic change of map.
+- New Survival mode (experimental): 1-4 players against ten waves of enemies on five maps, with shared lives, extra lives to find, kill streaks and the Cycloid Emperor in the last wave.
+- Vertical split for two players: Display Setup, "2P Split".
+- Controllers and players rebuilt, on PC and Xbox. The controller that starts the game is player 1, and everybody keeps their own controller when others disconnect or come back. When a controller goes off the game pauses, and that player can go on with the same one or any free one.
+- Xbox: players are no longer set to the keyboard by default. A keyboard is only used after a key is pressed on it, and old settings are corrected.
+- Players can join with START and leave in every mode, and saved games keep the right players.
+- Settings are saved as soon as they are changed. Finishing a level no longer resets them or the level progress.
+- Co-op: each player keeps their own health, weapons and items on the next level, every player has a start on maps with few start points, and small marks show where team mates are.
+- Each player opens the map only in their own view, and level titles, earthquakes, lightning and security cameras work for all the players.
+- The weapon can be changed while fire is held, and picking up a weapon while firing no longer takes away the one in use.
+- Sounds near any player are heard, not only those near player 1.
+- Fixed a crash with rockets, lifts that ran away from their riders and many other bugs. Saved games and settings from v0.7 still work.
+
 ## v0.7
 
 - Adds an Xbox Series X|S version, a homebrew app for consoles in Developer Mode: 1080p, up to 4 controllers with rumble, and controller 1 is player 1. `DUKE3D.GRP` can be on a USB drive, in a `DukeSplitScreen` folder, or uploaded with the Xbox Device Portal. Extra Content (Duke It Out in D.C., Duke Caribbean, Nuclear Winter) works on Xbox too: put the add-on files in the same `DukeSplitScreen` folder.
