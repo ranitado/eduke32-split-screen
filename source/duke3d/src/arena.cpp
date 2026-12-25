@@ -62,6 +62,8 @@ static ArenaSector const s_redLightSectors[] = {
     { 82, 27, AC_REMOVE, 0 },  // its other half
     { 54, 20, AC_LOCK, 0 },    // book store: the combination lock's door, to the building across the street
     { 213, 20, AC_LOCK, 0 },   // club: the door to the sewers
+    { 227, 0, AC_FLOOR, -1024 }, { 230, 0, AC_FLOOR, -1024 }, { 231, 0, AC_FLOOR, -1024 },  // building site: the slits
+                                   // behind the card slot's wall, where the switches are: an Assault Commander sank in one
     { 91, 32767, AC_CLOSE, 0 },    // the vent between the stage and the bar
     { 193, 0, AC_CLOSE, 0 },   // its other end
     { 194, 0, AC_CLOSE, 0 },   // the vent between the entrance and the kitchen
@@ -93,6 +95,7 @@ static ArenaWall const s_movieSetWalls[] = {
 static ArenaSprite const s_movieSetSprites[] = {
     { 184, ACTIVATOR__, AS_DELETE, 0 },   // the way down to the end of the level
     { 157, 686, AS_DELETE, 0 },           // a cactus by the high ledge: whoever dropped in behind it stayed there
+    { 171, 685, AS_DELETE, 0 },           // another, in the corner of a balcony
     { 300, TOUCHPLATE__, AS_DELETE, 0 },  // the crater's explosion
     { 335, TOUCHPLATE__, AS_DELETE, 0 },  // the room behind the first billboard
 };

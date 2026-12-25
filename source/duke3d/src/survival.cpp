@@ -3064,7 +3064,7 @@ struct SvFieldPoint_t
 
 static SvFieldPoint_t const s_emperorFields[] = {
     // Hollywood Holocaust: the street and the cinema's forecourt.
-    { 0, 10636, 45996 }, { 0, 9216, 50560 }, { 0, 7539, 41312 }, { 0, 13536, 48256 }, { 0, 7680, 49318 }, { 0, 1696, 45363 }, { 0, 17107, 60236 },
+    { 0, 10636, 45996 }, { 0, 9216, 50560 }, { 0, 7539, 41312 }, { 0, 13536, 48256 }, { 0, 7680, 49318 }, { 0, 1696, 45363 }, { 0, 17800, 62700 },
     // Red Light District: the building site and its pavements.
     { 1, 7577, 31488 }, { 1, 7424, 15001 }, { 1, 2304, 20160 },
     // Movie Set: the lot round the space set.
@@ -3898,6 +3898,7 @@ void Survival_ReconPilot(int32_t const reconSprite)
     SVLOG(1, "the Pig Cop that flew a Recon Patrol Vehicle (now sprite %d, sect %d) joins the wave\n", spriteNum, (int32_t)s->sectnum);
 }
 
+static int32_t Sv_EnemyVisibleToPlayers(spritetype const *s, int32_t halfH);
 static int32_t Sv_SpawnEnemy(int32_t kind, int32_t const candIndex, int32_t const member, int32_t const unseen = 0)
 {
     if (s_enemyCount >= SV_MAX_ENEMIES || Numsprites >= MAXSPRITES - 1024)
@@ -3969,6 +3970,8 @@ static int32_t Sv_SpawnEnemy(int32_t kind, int32_t const candIndex, int32_t cons
         s_enemy[s_enemySlot[spriteNum]].locator = s->owner;  // (Sv_ReconSetUp)
 
     SVLOG(2, "spawned %s (sprite %d) at candidate sect %d (%d,%d)\n", s_kinds[kind].name, spriteNum, c.sect, pos.x, pos.y);
+    if (g_survivalLog && Sv_EnemyVisibleToPlayers(s, s_classInfo[cls].halfH))
+        OSD_Printf("SV: %s (sprite %d) came in in sight of a player, sect %d\n", s_kinds[kind].name, spriteNum, c.sect);
     return spriteNum;
 }
 
@@ -4892,6 +4895,7 @@ static uint8_t s_blockerCount[MAXSECTORS];
 static int32_t s_blockerCountAll;
 static int32_t s_blockerTic;
 
+static int32_t Sv_EmperorStands(SvEnemy_t const &e);
 static void Sv_RefreshBlockers(int32_t const force)
 {
     if (!force && s_tic - s_blockerTic < 10 * SV_TICS)
@@ -4914,7 +4918,8 @@ static void Sv_RefreshBlockers(int32_t const force)
         {
             spritetype const *const spr = &sprite[j];
             if ((spr->cstat & 1) == 0 || (spr->cstat & 48) != 0 || spr->clipdist == 0 || spr->xrepeat == 0 || spr->statnum == MAXSTATUS
-                || spr->statnum == STAT_PLAYER || spr->statnum == STAT_PROJECTILE || spr->picnum == APLAYER || A_CheckEnemySprite(spr))
+                || spr->statnum == STAT_PLAYER || spr->statnum == STAT_PROJECTILE || spr->picnum == APLAYER
+                || (A_CheckEnemySprite(spr) && (s_enemySlot[j] < 0 || !Sv_EmperorStands(s_enemy[s_enemySlot[j]]))))
                 continue;
             if (spr->z < floorZ - (64 << 8))
                 continue;  // hangs high above the floor
@@ -5456,6 +5461,13 @@ static void Sv_FindDropPockets(void)
 // The pinches (s_pinch) of every sector, for the classes that walk at a trooper's width. Mall's shop
 // 92: the end of the display stand and the window jamb by the door, 352 apart along x and 296
 // along y, had a pig cop pressing between them for over an hour, its way out round the stand.
+static vec2_t Sv_NearestOnSegment(vec2_t const p, vec2_t const a, vec2_t const b)
+{
+    int64_t const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+    int64_t const t = len2 > 0 ? clamp<int64_t>(((p.x - a.x) * dx + (p.y - a.y) * dy) * 1024 / len2, 0, 1024) : 0;
+    return { a.x + (int32_t)(dx * t / 1024), a.y + (int32_t)(dy * t / 1024) };
+}
+
 static void Sv_FindPinches(void)
 {
     int32_t total = 0, full = 0;
@@ -5475,11 +5487,19 @@ static void Sv_FindPinches(void)
             {
                 if (!Sv_ClipsBody(c, s, i) && !Sv_ClipsBody(c, s, Sv_PrevWall(s, i)))
                     continue;
-                for (int32_t j = i + 1; j < end; ++j)
+                // The corner and each wall, at the wall's nearest point (its corner, or along it: an
+                // Enforcer stood wedged between a box on Red Light District's roof 186 and the wall
+                // beside it, exactly its width apart).
+                for (int32_t j = start; j < end; ++j)
                 {
-                    vec2_t const p = { wall[i].x, wall[i].y }, q = { wall[j].x, wall[j].y };
-                    if (klabs(p.x - q.x) >= span || klabs(p.y - q.y) >= span || (p.x == q.x && p.y == q.y)
-                        || (!Sv_ClipsBody(c, s, j) && !Sv_ClipsBody(c, s, Sv_PrevWall(s, j))))
+                    vec2_t const p = { wall[i].x, wall[i].y };
+                    vec2_t const q = Sv_NearestOnSegment(p, { wall[j].x, wall[j].y }, { wall[wall[j].point2].x, wall[wall[j].point2].y });
+                    if (klabs(p.x - q.x) > span || klabs(p.y - q.y) > span || (p.x == q.x && p.y == q.y) || !Sv_ClipsBody(c, s, j))
+                        continue;
+                    int32_t known = 0;
+                    for (int32_t k = s_pinchFirst[c][s]; k < total && !known; ++k)
+                        known = s_pinch[k].a.x == q.x && s_pinch[k].a.y == q.y && s_pinch[k].b.x == p.x && s_pinch[k].b.y == p.y;
+                    if (known)
                         continue;
                     // Floor of the sector between them, not along its edge (a doorway is the
                     // opening's own business: Sv_EdgePassable).
@@ -5853,7 +5873,7 @@ static int32_t Sv_RoutePoint(int32_t const cls, int32_t const sectNum, vec2_t co
 
     int32_t const radius = s_classInfo[cls].radius;
     int32_t dist[SV_ROUTE_NODES], from[SV_ROUTE_NODES];
-    uint8_t toGoal[SV_ROUTE_NODES], done[SV_ROUTE_NODES];
+    uint8_t toGoal[SV_ROUTE_NODES], done[SV_ROUTE_NODES], atNode[SV_ROUTE_NODES];
     for (int32_t i = 0; i < n; ++i)
     {
         done[i] = 0;
@@ -5867,7 +5887,8 @@ static int32_t Sv_RoutePoint(int32_t const cls, int32_t const sectNum, vec2_t co
             done[i] = 1;
             continue;
         }
-        if (d > radius && Sv_RouteWalkClear(cls, sectNum, rc, i, -1, here, p))
+        atNode[i] = d <= radius;
+        if (Sv_RouteWalkClear(cls, sectNum, rc, i, -1, here, p))
             dist[i] = d;
     }
 
@@ -5911,10 +5932,12 @@ static int32_t Sv_RoutePoint(int32_t const cls, int32_t const sectNum, vec2_t co
 
     if (bestLast < 0)
         return 0;
-    int32_t first = bestLast;
+    int32_t first = bestLast, second = -1;
     while (from[first] >= 0)
-        first = from[first];
-    *pOut = rc->node[first];
+        second = first, first = from[first];
+    // (There already: on to what comes after it. A Pig Cop beside its corner in Red Light District's
+    // yard 246 had no straight way on from there, turned back to a farther corner, and so round.)
+    *pOut = !atNode[first] ? rc->node[first] : second >= 0 ? rc->node[second] : goal;
     if (pLength)
         *pLength = best;
     return 1;
@@ -6031,7 +6054,7 @@ static int32_t Sv_SightWaypoint(SvEnemy_t const &e, int32_t const playerNum, int
     int32_t const radius = s_classInfo[cls].radius;
     int32_t const n = rc->count;
     int32_t dist[SV_ROUTE_NODES], from[SV_ROUTE_NODES];
-    uint8_t done[SV_ROUTE_NODES];
+    uint8_t done[SV_ROUTE_NODES], atNode[SV_ROUTE_NODES];
     for (int32_t i = 0; i < n; ++i)
     {
         vec2_t const p = rc->node[i];
@@ -6039,7 +6062,8 @@ static int32_t Sv_SightWaypoint(SvEnemy_t const &e, int32_t const playerNum, int
         from[i] = -1;
         dist[i] = INT32_MAX;
         done[i] = avoid && FindDistance2D(p.x - avoid->x, p.y - avoid->y) < radius + 256;
-        if (!done[i] && d > radius && Sv_RouteWalkClear(cls, sectNum, rc, i, -1, here, p))
+        atNode[i] = d <= radius;
+        if (!done[i] && Sv_RouteWalkClear(cls, sectNum, rc, i, -1, here, p))
             dist[i] = d;
     }
     for (int32_t iter = 0; iter < n; ++iter)
@@ -6106,10 +6130,10 @@ static int32_t Sv_SightWaypoint(SvEnemy_t const &e, int32_t const playerNum, int
         *pOut = sp.point[bestPoint];
         return 1;
     }
-    int32_t first = bestVia;
+    int32_t first = bestVia, second = -1;
     while (from[first] >= 0)
-        first = from[first];
-    *pOut = rc->node[first];
+        second = first, first = from[first];
+    *pOut = !atNode[first] ? rc->node[first] : second >= 0 ? rc->node[second] : sp.point[bestPoint];
     return 2;
 }
 
@@ -6240,7 +6264,7 @@ static vec2_t Sv_CrossingPoint(int32_t const cls, int32_t const sectNum, int32_t
         vec2_t cornerPoint;
         if (Sv_RoutePoint(cls, sectNum, here, points[pick], avoid, &cornerPoint))
         {
-            *pCorner = 1;
+            *pCorner = cornerPoint != points[pick];
             return cornerPoint;
         }
     }
@@ -7318,6 +7342,22 @@ static int32_t Sv_EmperorPost(SvEnemy_t const &e, vec2_t *const pOut)
     return 0;
 }
 
+// The Emperor, seeing nobody, stands where its field ends (off the opening) or at its post: the
+// others go round it (Sv_RefreshBlockers).
+static int32_t Sv_EmperorStands(SvEnemy_t const &e)
+{
+    if (e.kind != SVK_EMPEROR || e.direct)
+        return 0;
+    spritetype const *const s = &sprite[e.sprite];
+    if (e.lastWall >= 0)
+    {
+        walltype const &w = wall[e.lastWall];
+        return !Sv_EmperorSector(w.nextsector) && Sv_PointSegmentDist(s->x, s->y, w.x, w.y, wall[w.point2].x, wall[w.point2].y) < 4 * SV_METER;
+    }
+    vec2_t post;
+    return e.target < 0 && Sv_EmperorPost(e, &post) && FindDistance2D(post.x - s->x, post.y - s->y) < SV_METER;
+}
+
 void Survival_SteerActor(int32_t const spriteNum, int32_t const playerNum, int32_t moveFlags)
 {
     if (!g_survivalMode || (unsigned)spriteNum >= MAXSPRITES)
@@ -7747,16 +7787,7 @@ int32_t Survival_EnemySpeed(int32_t const spriteNum, int32_t const xvel)
         return 0;  // a climb that fell short: it drops straight back to the foot (Sv_ClimbStep)
     if (s_tic - e.jumpTic < 4 && Sv_InJump(e, &sprite[spriteNum]))
         return 0;  // taking off up a ledge: straight up first (up a ramp, a step forward would put it back on the floor)
-    // The Emperor stands and waits where its field ends (off the opening), or at its post.
-    vec2_t post;
-    if (e.kind == SVK_EMPEROR && !e.direct && e.lastWall >= 0 && !Sv_EmperorSector(wall[e.lastWall].nextsector))
-    {
-        walltype const &w = wall[e.lastWall];
-        if (Sv_PointSegmentDist(s->x, s->y, w.x, w.y, wall[w.point2].x, wall[w.point2].y) < 4 * SV_METER)
-            return 0;
-    }
-    else if (e.kind == SVK_EMPEROR && !e.direct && e.target < 0 && e.lastWall < 0 && Sv_EmperorPost(e, &post)
-             && FindDistance2D(post.x - s->x, post.y - s->y) < SV_METER)
+    if (Sv_EmperorStands(e))
         return 0;
     return xvel * SV_SPEED_PERCENT / 100;
 }
