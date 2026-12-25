@@ -44,5 +44,6 @@ extern int32_t G_DisconnectSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_GetSplitScreenViewport(int32_t viewIndex, splitscreen_viewport_t *viewport);
 extern void G_SetConfiguredSplitScreenPlayerCount(int32_t playerCount);
 extern void G_SetActiveSplitScreenPlayerCount(int32_t playerCount);
+extern void G_RefreshSplitScreenPlayers(void);  // after the bots of a Duke Match changed
 
 #endif

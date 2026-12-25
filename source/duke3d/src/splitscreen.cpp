@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "build.h"
 #include "cmdline.h"
 #include "duke3d.h"
+#include "dukematch.h"
 #include "game.h"
 #include "mmulti.h"
 #include "premap.h"
@@ -234,6 +235,15 @@ static void G_RebuildLocalConnectionChain(void)
         g_player[playerNum].playerquitflag = 1;
         connectpoint2[playerNum] = (viewIndex + 1 < g_splitScreenActivePlayerCount) ? g_splitScreenActivePlayers[viewIndex + 1] : -1;
     }
+
+    // The bots of a Duke Match come after the humans.
+    int32_t last = g_splitScreenActivePlayers[g_splitScreenActivePlayerCount - 1];
+    for (int playerNum = DUKEMATCH_FIRST_BOT; DukeMatch_IsBot(playerNum); ++playerNum)
+    {
+        g_player[playerNum].playerquitflag = 1;
+        connectpoint2[last] = playerNum;
+        last = playerNum;
+    }
 }
 
 static void G_SyncSinglePlayerSettingsFromPrimaryPlayer(void)
@@ -247,7 +257,9 @@ static void G_UpdateSplitScreenMultiplayerState(void)
     g_fakeMultiMode = (g_splitScreenActivePlayerCount > 1) ? g_splitScreenActivePlayerCount : 0;
 #endif
 
-    int32_t const localPlayerLimit = max<int32_t>(g_splitScreenActivePlayerCount, G_GetHighestActiveSplitScreenPlayer() + 1);
+    int32_t const botCount = DukeMatch_BotCount();
+    int32_t const localPlayerLimit = botCount > 0 ? DUKEMATCH_FIRST_BOT + botCount
+                                                  : max<int32_t>(g_splitScreenActivePlayerCount, G_GetHighestActiveSplitScreenPlayer() + 1);
     ud.multimode = localPlayerLimit;
     g_mostConcurrentPlayers = localPlayerLimit;
 
@@ -383,12 +395,20 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
     P_ResetMultiPlayer(playerNum);
     g_player[playerNum].ps->actors_killed = 0;
     g_player[playerNum].ps->secret_rooms = 0;
-    if (playerNum != myconnectindex)
+    if (playerNum != myconnectindex && !g_dukeMatchMode)
         g_player[playerNum].ps->got_access = 0;
     g_player[playerNum].ps->gm = MODE_GAME;
-    G_MoveJoinedSplitScreenPlayerToCoopSpawn(playerNum);
+    if (!g_dukeMatchMode)  // P_ResetMultiPlayer chose a start of the match
+        G_MoveJoinedSplitScreenPlayerToCoopSpawn(playerNum);
     G_SetPlayerSpriteVisible(playerNum, 1);
+    DukeMatch_OnHumanJoined(playerNum);
 }
+}
+
+void G_RefreshSplitScreenPlayers(void)
+{
+    G_EnsureSplitScreenPlayerCountsInitialized();
+    G_UpdateSplitScreenMultiplayerState();
 }
 
 static int32_t G_GetLegacySplitScreenPlayerCount(void)
@@ -476,7 +496,7 @@ int32_t G_AddSplitScreenPlayer(int32_t const playerNum)
     g_splitScreenActivePlayers[g_splitScreenActivePlayerCount++] = playerNum;
     G_AssignSplitScreenPlayerInputIfNeeded(playerNum);
 
-    if (oldActivePlayerCount == 1)
+    if (oldActivePlayerCount == 1 && !g_dukeMatchMode)
         ud.m_coop = ud.coop = 1;
 
     G_UpdateSplitScreenMultiplayerState();
@@ -512,6 +532,7 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
 
     G_SetPlayerSpriteVisible(playerNum, 0);
     G_UpdateSplitScreenMultiplayerState();
+    DukeMatch_OnHumanLeft(playerNum);
     G_UpdateScreenArea();
     pub = NUMPAGES;
     pus = NUMPAGES;

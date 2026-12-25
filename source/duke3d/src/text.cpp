@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "compat.h"
 #include "sbar.h"
 #include "menus.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 int32_t g_textstat = RS_AUTO | RS_NOCLIP | RS_TOPLEFT;
@@ -564,7 +565,7 @@ void G_PrintGameQuotes(int32_t snum)
         if (reserved_quote)
             y = haveSplitScreen ? (70 << 16) : (140 << 16);
 
-        height = G_DrawQuoteText(160 << 16, y, apStrings[ps->ftq], MF_Bluefont.zoom, textsh(k), 0, texto(k), texta(k),
+        height = G_DrawQuoteText(160 << 16, y, DukeMatch_QuoteText(ps, apStrings[ps->ftq]), MF_Bluefont.zoom, textsh(k), 0, texto(k), texta(k),
                                  MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y, MF_Bluefont.between.x, MF_Bluefont.between.y,
                                  MF_Bluefont.textflags | TEXT_XCENTER).y + (1<<16);
     }
@@ -634,7 +635,7 @@ void G_PrintGameQuotesInViewport(int32_t snum, int32_t x1, int32_t y1, int32_t x
         if (reservedQuote)
             y = (y1 << 16) + mulscale16(70 << 16, yScale);
 
-        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, apStrings[ps->ftq], primaryZoom, textsh(k), 0, texto(k), texta(k),
+        quoteHeight = G_DrawQuoteTextInBounds(xcenter, y, DukeMatch_QuoteText(ps, apStrings[ps->ftq]), primaryZoom, textsh(k), 0, texto(k), texta(k),
                                               MF_Bluefont.emptychar.x, MF_Bluefont.emptychar.y,
                                               MF_Bluefont.between.x, MF_Bluefont.between.y,
                                               MF_Bluefont.textflags | TEXT_XCENTER, x1, y1, x2, y2).y

@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "duke3d.h"
 #include "input.h"
 #include "menus.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 // PRIMITIVE
@@ -33,7 +34,7 @@ static int g_haltSoundHack = 0;
 
 static FORCE_INLINE bool G_ShouldPlayPlayerActionSound(int32_t const playerNum)
 {
-    return playerNum == screenpeek || G_HaveSplitScreen() || (g_gametypeFlags[ud.coop] & GAMETYPE_COOPSOUND);
+    return playerNum == screenpeek || (G_HaveSplitScreen() && !DukeMatch_IsBot(playerNum)) || (g_gametypeFlags[ud.coop] & GAMETYPE_COOPSOUND);
 }
 
 int S_FindMusicSFX(int sectNum, int *sndptr)
@@ -3310,6 +3311,8 @@ void P_CheckSectors(int playerNum)
                 return;
 
             case UINT16_MAX-1:
+                if (g_dukeMatchMode)
+                    return;
                 pSector->lotag           = 0;
                 pPlayer->timebeforeexit  = GAMETICSPERSEC * 8;
                 pPlayer->customexitsound = pSector->hitag;

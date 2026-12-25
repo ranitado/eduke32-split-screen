@@ -36,6 +36,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "microprofile.h"
 #include "sbar.h"
 #include "screens.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 #include "splitscreen_input.h"
 
@@ -627,6 +628,59 @@ static int32_t G_GetSplitScreenInvOn(DukePlayer_t const * const pPlayer)
     }
 }
 
+// Duke Match: score, place and time or lives in the top right corner of the player's view.
+static void G_DrawDukeMatchHud(int32_t const playerNum, splitscreen_viewport_t const &viewport)
+{
+    if (!g_dukeMatchMode || DukeMatch_ScoreboardVisible() || (g_player[myconnectindex].ps->gm & MODE_MENU))
+        return;
+
+    int32_t const hudScale = G_GetSplitScreenMiniHudScale(viewport);
+    int32_t const x2 = viewport.x + viewport.width - 1;
+    int32_t const y2 = viewport.y + viewport.height - 1;
+    char text[32];
+    int32_t line = 0;
+
+    auto const drawText = [&](int32_t const x, int32_t const y, int32_t const flags)
+    {
+        G_ScreenText(MF_Minifont.tilenum, x, y, mulscale16(MF_Minifont.zoom, hudScale), 0, 0, text, 0, 0,
+                     RS_TOPLEFT | ROTATESPRITE_FULL16, 0, MF_Minifont.emptychar.x, MF_Minifont.emptychar.y,
+                     MF_Minifont.between.x, MF_Minifont.between.y, MF_Minifont.textflags | flags,
+                     viewport.x, viewport.y, x2, y2);
+    };
+    auto const drawLine = [&](void)
+    {
+        drawText(G_ScaleSplitScreenHudRight(viewport, 6, hudScale),
+                 (viewport.y << 16) + mulscale16((5 + line++ * 8) << 16, hudScale), TEXT_XRIGHT);
+    };
+
+    int32_t outOf = 0;
+    int32_t const place = DukeMatch_GetRank(playerNum, &outOf);
+
+    Bsnprintf(text, sizeof(text), "Score %d", DukeMatch_GetScore(playerNum));
+    drawLine();
+    Bsnprintf(text, sizeof(text), "Place %d of %d", place, outOf);
+    drawLine();
+
+    int32_t const timeLeft = DukeMatch_TimeLeftSeconds();
+    if (timeLeft >= 0)
+    {
+        Bsnprintf(text, sizeof(text), "Time %d:%02d", timeLeft / 60, timeLeft % 60);
+        drawLine();
+    }
+
+    int32_t const lives = DukeMatch_LivesLeft(playerNum);
+    if (lives > 0)
+    {
+        Bsnprintf(text, sizeof(text), "Lives %d", lives);
+        drawLine();
+    }
+    else if (DukeMatch_IsEliminated(playerNum))
+    {
+        Bstrcpy(text, "Eliminated");
+        drawText((viewport.x << 16) + (viewport.width << 15), (viewport.y << 16) + viewport.height * (65536 / 4), TEXT_XCENTER);
+    }
+}
+
 static void G_DrawSplitScreenMiniHud(int32_t const playerNum, splitscreen_viewport_t const &viewport)
 {
     static constexpr int32_t SPLITSCREEN_ARMORBOX = 6143;
@@ -771,6 +825,7 @@ static void G_DrawSplitScreenOverlayForPlayer(int32_t const playerNum)
 
     videoSetViewableArea(viewport.x, viewport.y, viewport.x + viewport.width - 1, viewport.y + viewport.height - 1);
     G_DrawSplitScreenQuote(playerNum, viewport);
+    G_DrawDukeMatchHud(playerNum, viewport);
     G_DrawCrosshairForPlayer(playerNum);
     G_DrawSplitScreenTintOverlay(playerNum, viewport);
 
@@ -1637,6 +1692,7 @@ void G_DisplayRest(int32_t smoothratio)
         }
 
         G_PrintGameQuotes(screenpeek);
+        G_DrawDukeMatchHud(screenpeek, { 0, 0, xdim, ydim });
 
         if (ud.show_level_text && hud_showmapname && g_levelTextTime > 1)
         {
@@ -1832,7 +1888,9 @@ void G_DisplayRest(int32_t smoothratio)
         gametext_center(70, "Press F1 to Accept, F2 to Decline");
     }
 
-    if (BUTTON(gamefunc_Show_Scoreboard))
+    if (g_dukeMatchMode)
+        DukeMatch_DrawScoreboard();
+    else if (BUTTON(gamefunc_Show_Scoreboard))
         G_ShowScores();
 
     if (g_Debug)
@@ -2977,7 +3035,7 @@ void G_BonusScreen(int32_t bonusonly)
         fadepal(0, 0, 0, 0, 252, 28);
     }
 
-    if (bonusonly || g_netServer || (ud.multimode > 1 && !G_HaveSplitScreen())) return;
+    if (bonusonly || g_netServer || (ud.multimode > 1 && (!G_HaveSplitScreen() || !(g_gametypeFlags[ud.coop] & GAMETYPE_COOP)))) return;
 
     bonusscreen_tiles[0] = BONUSSCREEN + ((ud.volume_number==1) ? 5 : 0);
     for (k = 1; k < 5; ++k)

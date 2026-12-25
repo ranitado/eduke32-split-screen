@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "build.h"
 #include "cmdline.h"
 #include "duke3d.h"
+#include "dukematch.h"
 #include "global.h"
 #include "input.h"
 #include "config.h"
@@ -1397,7 +1398,7 @@ static bool G_CanHandleDropInInput(void)
     if (primaryPlayer == nullptr || (primaryPlayer->gm & MODE_GAME) == 0 || (primaryPlayer->gm & (MODE_MENU | MODE_TYPE)) != 0 || ud.pause_on)
         return false;
 
-    return ud.m_coop == 1 || !G_HaveSplitScreen();
+    return ud.m_coop == 1 || g_dukeMatchMode || !G_HaveSplitScreen();
 }
 
 static bool G_CanJoinCurrentGame(void)

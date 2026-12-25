@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "input.h"
 #include "config.h"
 #include "savegame.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 #ifdef __ANDROID__
@@ -60,7 +61,7 @@ static int32_t G_GetSplitScreenViewportForPlayer(int32_t const playerNum, splits
 
 static FORCE_INLINE bool G_ShouldPlayPlayerActionSound(int32_t const playerNum)
 {
-    return playerNum == screenpeek || G_HaveSplitScreen() || GTFLAGS(GAMETYPE_COOPSOUND);
+    return playerNum == screenpeek || (G_HaveSplitScreen() && !DukeMatch_IsBot(playerNum)) || GTFLAGS(GAMETYPE_COOPSOUND);
 }
 
 static char const *P_GetPlayerDisplayName(int32_t const playerNum, char * const buffer, size_t const bufferSize)
@@ -148,6 +149,9 @@ static int32_t G_ApplyPrecisionAimScale(int32_t const value, float const configu
 
 static void P_AddForceFeedbackForPlayer(int32_t const playerNum, int const lo, int const hi, int const time)
 {
+    if (DukeMatch_IsBot(playerNum))
+        return;
+
 #ifdef SPLITSCREEN_MOD_HACKS
     if (G_HaveSplitScreen() && playerNum >= 0)
     {
@@ -782,6 +786,7 @@ static int Proj_DoHitscan(int spriteNum, int32_t const cstatmask, const vec3_t *
     updatesector(srcVect->x, srcVect->y, &sectnum);
     hitscan(srcVect, sectnum, sintable[(shootAng + 512) & 2047], sintable[shootAng & 2047], zvel << 6, hitData, CLIPMASK1);
     pSprite->cstat |= cstatmask;
+    DukeMatch_OnHitscanShot(spriteNum, hitData->sprite);
 
     return (hitData->sect < 0);
 }
@@ -4432,7 +4437,12 @@ void P_FragPlayer(int playerNum)
     if (pSprite->pal != 1 && (pSprite->cstat & 32768) == 0)
         pSprite->cstat = 0;
 
-    if ((g_netServer || ud.multimode > 1) && (pSprite->pal != 1 || (pSprite->cstat & 32768)))
+    if (g_dukeMatchMode && (pSprite->pal != 1 || (pSprite->cstat & 32768)))
+    {
+        DukeMatch_Frag(pPlayer->frag_ps, playerNum);
+        pPlayer->frag_ps = playerNum;
+    }
+    else if ((g_netServer || ud.multimode > 1) && (pSprite->pal != 1 || (pSprite->cstat & 32768)))
     {
         if (pPlayer->frag_ps != playerNum)
         {
@@ -5055,6 +5065,9 @@ static void P_ProcessWeapon(int playerNum)
 
 void P_EndLevel(void)
 {
+    if (g_dukeMatchMode)  // the limits of the match end it
+        return;
+
     for (bssize_t TRAVERSE_CONNECT(playerNum))
         g_player[playerNum].ps->gm = MODE_EOL;
 
@@ -6297,6 +6310,7 @@ RECHECK:
                         const int playerSquished = P_Get(pPlayer->actorsqu);
                         P_QuickKill(g_player[playerSquished].ps);
                         g_player[playerSquished].ps->frag_ps = playerNum;
+                        DukeMatch_OnStomp(playerNum, playerSquished);
                         break;
                     }
                     default:

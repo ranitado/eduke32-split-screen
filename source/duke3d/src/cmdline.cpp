@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "duke3d.h"
 #include "demo.h"
+#include "dukematch.h"
 #include "screens.h"
 #include "renderlayer.h"
 #include "cmdline.h"
@@ -304,6 +305,8 @@ void G_CheckCommandLine(int32_t argc, char const * const * argv)
                 shortopt = 0;
 
                 if (Test_ParseCommandLineArg(c+1, argc, argv, &i))
+                    continue;
+                if (DukeMatch_ParseCommandLineArg(c+1, argc, argv, &i))
                     continue;
 
                 if (!Bstrcasecmp(c+1, "?") || !Bstrcasecmp(c+1, "help") || !Bstrcasecmp(c+1, "-help"))

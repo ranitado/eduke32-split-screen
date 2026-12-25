@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "menus.h"
 #include "savegame.h"
 #include "sbar.h"
+#include "dukematch.h"
 #include "splitscreen.h"
 
 #include "vfs.h"
@@ -538,7 +539,7 @@ int fragbarheight(void)
 #ifdef SPLITSCREEN_MOD_HACKS
         && !g_fakeMultiMode
 #endif
-        && (g_netServer || ud.multimode > 1) && GTFLAGS(GAMETYPE_FRAGBAR))
+        && !g_dukeMatchMode && (g_netServer || ud.multimode > 1) && GTFLAGS(GAMETYPE_FRAGBAR))
     {
         int j = 0;
 
@@ -653,6 +654,10 @@ void P_MoveToRandomSpawnPoint(int playerNum)
 
     if ((unsigned)i >= (unsigned)g_playerSpawnCnt)
         i %= g_playerSpawnCnt;
+
+    int const matchSpawn = DukeMatch_PickSpawnPoint(playerNum);
+    if (matchSpawn >= 0)
+        i = matchSpawn;
 
     p.opos = p.pos = g_playerSpawnPoints[i].xyz;
 
@@ -974,7 +979,7 @@ static void P_PrepForNewLevel(int playerNum, int gameMode)
     ud.pause_on     = 0;
 
     if (((gameMode & MODE_EOL) != MODE_EOL && numplayers < 2 && !g_netServer)
-        || (!(g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && numplayers > 1))
+        || (!(g_gametypeFlags[ud.coop] & GAMETYPE_PRESERVEINVENTORYDEATH) && (numplayers > 1 || ud.multimode > 1)))
     {
         P_ResetWeapons(playerNum);
         P_ResetInventory(playerNum);
@@ -1450,7 +1455,7 @@ void G_NewGame(int volumeNum, int levelNum, int skillNum)
     ready2send = 0;
 
     if (ud.m_recstat != 2 && ud.last_level != -1 && !VM_OnEventWithReturn(EVENT_EXITGAMESCREEN, g_player[myconnectindex].ps->i, myconnectindex, 0)
-        && (g_netServer || ud.multimode > 1) && (ud.coop & GAMETYPE_SCORESHEET))
+        && (g_netServer || ud.multimode > 1) && (ud.coop & GAMETYPE_SCORESHEET) && !g_dukeMatchMode)
         G_BonusScreen(1);
 
     g_showShareware = GAMETICSPERSEC*34;
@@ -1546,7 +1551,7 @@ static void G_CollectSpawnPoints(int gameMode)
         s.xrepeat  = 42;
         s.yrepeat  = 36;
 
-        s.cstat = (!g_fakeMultiMode ? pindex < numplayers : G_IsSplitScreenPlayerActive(pindex))
+        s.cstat = ((!g_fakeMultiMode ? pindex < numplayers : G_IsSplitScreenPlayerActive(pindex)) || DukeMatch_IsBot(pindex))
             ? CSTAT_SPRITE_BLOCK + CSTAT_SPRITE_BLOCK_HITSCAN
             : CSTAT_SPRITE_INVISIBLE;
 
@@ -1567,9 +1572,11 @@ static void G_CollectSpawnPoints(int gameMode)
         {
             if (s.pal == 0)
             {
+                int tries = 8;  // with more players than colours every one is taken
+
                 for (int TRAVERSE_CONNECT(k))
                 {
-                    if (pal == g_player[k].ps->palookup)
+                    if (pal == g_player[k].ps->palookup && --tries > 0)
                     {
                         if (++pal > 16)
                             pal = 9;
@@ -2032,11 +2039,12 @@ int G_EnterLevel(int gameMode)
 
     prelevel(gameMode);
 
-    if (!G_HaveUserMap())
+    if (!G_HaveUserMap() && !g_dukeMatchMode)
         CONFIG_SetSplitScreenLevelProgress(g_addonNum, ud.volume_number, ud.level_number, 0, p0.max_secret_rooms, 0);
 
     G_AlignWarpElevators();
     G_ResetLocalPerPlayerPickups();
+    DukeMatch_AddMissingStarts();
     G_ResetAllPlayers();
     G_CollectSpawnPoints(gameMode);
 
@@ -2106,6 +2114,8 @@ int G_EnterLevel(int gameMode)
     Bmemcpy(currentboardfilename, boardfilename, BMAX_PATH);
 
     G_CheckIfStateless();
+
+    DukeMatch_OnLevelEntered();
 
     for (int TRAVERSE_CONNECT(i))
     {

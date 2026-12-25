@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "cmdline.h"
 #include "colmatch.h"
 #include "duke3d.h"
+#include "dukematch.h"
 #include "input.h"
 #include "microprofile.h"
 #include "screens.h"
@@ -1489,6 +1490,44 @@ static void P_FinishWaterChange(int, DukePlayer_t *, int, int, int);
 
 static FORCE_INLINE fix16_t P_GetQ16AngleDeltaForTic(DukePlayer_t const *pPlayer) { return getq16angledelta(pPlayer->oq16ang, pPlayer->q16ang); }
 
+// In a match a player steps on any shrunk player beside him, not only on the nearest player.
+static void P_StompShrunkPlayer(int const playerNum)
+{
+    auto const pPlayer = g_player[playerNum].ps;
+    auto const pSprite = &sprite[pPlayer->i];
+
+    if (pPlayer->knee_incs != 0 || pSprite->extra <= 0 || pSprite->yrepeat <= 32)
+        return;
+
+    for (int TRAVERSE_CONNECT(otherPlayer))
+    {
+        auto const pOther       = g_player[otherPlayer].ps;
+        auto const pOtherSprite = &sprite[pOther->i];
+
+        if (otherPlayer == playerNum || pOtherSprite->extra <= 0 || pOther->dead_flag != 0 || pOtherSprite->yrepeat >= 32)
+            continue;
+
+        int const dist = klabs(pOther->opos.x - pPlayer->pos.x) + klabs(pOther->opos.y - pPlayer->pos.y)
+                         + (klabs(pOther->opos.z - pPlayer->pos.z) >> 4);
+
+        if (dist >= 1400 || !cansee(pOtherSprite->x, pOtherSprite->y, pOtherSprite->z - ZOFFSET6, pOtherSprite->sectnum,
+                                    pPlayer->pos.x, pPlayer->pos.y, pPlayer->pos.z + ZOFFSET2, pSprite->sectnum))
+            continue;
+
+        bool taken = false;
+        for (int TRAVERSE_CONNECT(i))
+            taken |= g_player[i].ps->actorsqu == pOther->i;
+
+        if (taken)
+            continue;
+
+        pPlayer->knee_incs  = 1;
+        pPlayer->weapon_pos = -1;
+        pPlayer->actorsqu   = pOther->i;
+        return;
+    }
+}
+
 ACTOR_STATIC void G_MovePlayers(void)
 {
     int spriteNum = headspritestat[STAT_PLAYER];
@@ -1552,7 +1591,7 @@ ACTOR_STATIC void G_MovePlayers(void)
                     pPlayer->oq16horizoff = pPlayer->q16horizoff;
                 }
 
-                if (ud.recstat || pPlayer->gm & MODE_DEMO)
+                if (ud.recstat || pPlayer->gm & MODE_DEMO || DukeMatch_BotControlsPlayer(playerNum))
                 {
                     thisPlayer.smoothcamera = true;
                     P_UpdateAngles(playerNum, thisPlayer.input);
@@ -1565,7 +1604,9 @@ ACTOR_STATIC void G_MovePlayers(void)
                     pPlayer->q16ang += F16(128);
                 }
 
-                if (g_netServer || ud.multimode > 1)
+                if (g_dukeMatchMode)
+                    P_StompShrunkPlayer(playerNum);
+                else if (g_netServer || ud.multimode > 1)
                 {
                     if (sprite[g_player[otherp].ps->i].extra > 0)
                     {
