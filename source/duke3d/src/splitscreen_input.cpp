@@ -1037,8 +1037,8 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     if (entryCount <= 0)
         return;
 
-    // A tall view has the text of a quarter view: its width sets the size.
-    int const scaleHeight = G_IsTallViewport(viewport) ? viewport.width * 9 / 16 : viewport.height;
+    // The longest line, "Auto aim: Hitscan only", must fit: in a tall or square view the width sets the text's size.
+    int const scaleHeight = min(viewport.height, viewport.width * 9 / 16);
     int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(scaleHeight, 200));
     int32_t const textScale = clamp<int32_t>(scale(viewportScale, 3, 2), 98304, 196608);
     int32_t const textZoom = mulscale16(MF_Redfont.zoom, textScale);
@@ -1056,8 +1056,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     int const y1 = viewport.y;
     int const x2 = viewport.x + viewport.width - 1;
     int const y2 = viewport.y + viewport.height - 1;
-    // The longest line must fit: "Auto aim: Hitscan only".
-    int const lineX = clamp<int>(x2 - (mulscale16(212 << 16, textScale) >> 16), x1 + 2, boxX + 128);
+    int const lineX = min<int>(boxX + 128, x2 - (mulscale16(232 << 16, textScale) >> 16));
 
     G_DrawSplitScreenConfigMenuDim(viewport);
 
