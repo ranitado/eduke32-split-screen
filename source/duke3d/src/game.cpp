@@ -1095,7 +1095,7 @@ void G_DrawRooms(int32_t playerNum, int32_t smoothRatio)
     if (pub > 0 || videoGetRenderMode() >= REND_POLYMOST) // JBF 20040101: redraw background always
     {
 #ifndef EDUKE32_TOUCH_DEVICES
-        if (ud.screen_size >= 8)
+        if (ud.screen_size >= 8 && !G_HaveSplitScreen())  // (its views have no border: this would cover the others)
 #endif
             G_DrawBackground();
         pub = 0;
