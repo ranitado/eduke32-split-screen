@@ -1544,6 +1544,13 @@ ACTOR_STATIC void G_MovePlayers(void)
         // Survival: a player waiting to enter has no body yet.
         if (Survival_PlayerParked(playerNum))
         {
+            // Its script, which asks for the button that enters, doesn't run.
+            if (Survival_CheckRespawn(playerNum, TEST_SYNC_KEY(thisPlayer.input.bits, SK_OPEN)))
+            {
+                AC_ACTION_ID(actor[spriteNum].t_data) = 0;
+                P_ResetMultiPlayer(playerNum);
+                P_UpdateScreenPal(pPlayer);
+            }
             spriteNum = nextSprite;
             continue;
         }
