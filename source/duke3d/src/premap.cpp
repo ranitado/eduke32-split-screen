@@ -1769,12 +1769,12 @@ static void G_ResetAllPlayers(void)
         }
     }
 
-    // take away the pistol if the player spawns on any of these textures
+    // take away the pistol if the player spawns on any of these textures (a match starts everybody alike)
     for (int TRAVERSE_CONNECT(i))
     {
         auto &p = *g_player[i].ps;
 
-        if (p.cursectnum >= 0)
+        if (p.cursectnum >= 0 && !g_dukeMatchMode)
         {
             switch (tileGetMapping(sector[p.cursectnum].floorpicnum))
             {
