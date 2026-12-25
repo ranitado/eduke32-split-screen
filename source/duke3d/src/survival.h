@@ -47,7 +47,7 @@ extern int32_t g_survivalSpeed;  // sv_speed: game tics per frame (soak tests)
 
 // Starting and leaving.
 int32_t Survival_Level(int32_t index);  // the maps this game has, one after the other (-1: no more)
-void Survival_StartGame(void);          // with g_survivalOptions
+void Survival_StartGame(int32_t samePlayers = 0);  // with g_survivalOptions; samePlayers: the ones who are in now
 void Survival_OnNewGame(void);          // G_NewGame: any other new game ends Survival
 void Survival_EndForLoad(void);         // loading a saved game ends Survival
 void Survival_EndForMenu(char const *why);  // the menu starts another game or goes back to the title

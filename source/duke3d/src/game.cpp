@@ -6870,7 +6870,7 @@ static int G_EndOfLevel(void)
 
         if (playAgain)
         {
-            Survival_StartGame();
+            Survival_StartGame(1);
             return 1;
         }
 

@@ -10163,11 +10163,11 @@ static void Sv_LeaveMode(void)
     Arena_Reset();
 }
 
-// Starts a game with g_survivalOptions.
-void Survival_StartGame(void)
+// Starts a game with g_survivalOptions. samePlayers: with the players who are in the game now.
+void Survival_StartGame(int32_t const samePlayers)
 {
     SurvivalOptions_t const &o = g_survivalOptions;
-    int32_t const humans = clamp<int32_t>(o.players, 1, SV_MAX_HUMANS);
+    int32_t const humans = samePlayers ? Sv_HumanCount() : clamp<int32_t>(o.players, 1, SV_MAX_HUMANS);
 
     DukeMatch_EndForMenu("a Survival game");
     if (g_survivalMode)
@@ -10188,11 +10188,12 @@ void Survival_StartGame(void)
     boardfilename[0] = 0;
     currentboardfilename[0] = 0;
 
-    if (humans > 1)
-        G_SetConfiguredSplitScreenPlayerCount(humans);
-    G_SetActiveSplitScreenPlayerCount(humans);
-    g_mostConcurrentPlayers = humans;
-    ud.multimode = humans;
+    if (!samePlayers)
+    {
+        if (humans > 1)
+            G_SetConfiguredSplitScreenPlayerCount(humans);
+        G_SetActiveSplitScreenPlayerCount(humans);
+    }
 
     OSD_Printf("SV: starting Survival: %d player(s), E%dL%d, difficulty %d (%s), first wave %d\n", humans, s_level / MAXLEVELS + 1,
                s_level % MAXLEVELS + 1, s_difficulty, s_difficultyNames[s_difficulty], s_startWave);
@@ -10642,9 +10643,9 @@ int32_t Survival_RespawnBesideTeam(int32_t const playerNum, vec3_t *const pPos, 
 static void Sv_MovePlayersOffPoorStarts(void);
 
 // Co-op players start together: on the good start with the most good starts within 30 m of
-// way, and the good starts nearest it; with none free, beside one of them. Players from
-// firstPlayer on are placed; the ones before stay where they are.
-static void Sv_PlaceTeam(int32_t const firstPlayer)
+// way, and the good starts nearest it; with none free, beside one of them. joining: only this
+// player is placed (-1: all of them).
+static void Sv_PlaceTeam(int32_t const joining)
 {
     int32_t const count = min<int32_t>(g_playerSpawnCnt, MAXPLAYERS);
     if (count <= 0)
@@ -10681,10 +10682,10 @@ static void Sv_PlaceTeam(int32_t const firstPlayer)
         return;
     }
 
-    // Players joining a team: around the good start nearest to it.
-    for (int32_t q = 0; q < min<int32_t>(firstPlayer, SV_MAX_HUMANS); ++q)
+    // A player joining a team: around the good start nearest to it.
+    for (int32_t q = 0; q < SV_MAX_HUMANS && joining >= 0; ++q)
     {
-        if (!Sv_PlayerAlive(q))
+        if (q == joining || !Sv_PlayerAlive(q))
             continue;
         DukePlayer_t const *const qs = g_player[q].ps;
         int32_t bestDist = INT32_MAX;
@@ -10725,13 +10726,13 @@ static void Sv_PlaceTeam(int32_t const firstPlayer)
         }
 
     uint32_t placed = 0;
-    for (int32_t q = 0; q < min<int32_t>(firstPlayer, SV_MAX_HUMANS); ++q)
-        if (Sv_PlayerAlive(q))
+    for (int32_t q = 0; q < SV_MAX_HUMANS && joining >= 0; ++q)
+        if (q != joining && Sv_PlayerAlive(q))
             placed |= 1u << q;
 
-    for (int32_t p = max<int32_t>(firstPlayer, 0); p < SV_MAX_HUMANS; ++p)
+    for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
     {
-        if (!Sv_PlayerAlive(p))
+        if (!Sv_PlayerAlive(p) || (joining >= 0 && p != joining))
             continue;
         // A free close start, else beside a close one, else a free start farther away (30 m),
         // else beside one of those.
@@ -11049,7 +11050,7 @@ void Survival_OnLevelEntered(void)
     for (int32_t p = 0; p < MAXPLAYERS; ++p)
         s_spawnAng[p] = -1;
     if (Sv_HumanCount() >= 2)
-        Sv_PlaceTeam(0);
+        Sv_PlaceTeam(-1);
     else
         Sv_MovePlayersOffPoorStarts();
     for (int32_t p = 0; p < MAXPLAYERS; ++p)
