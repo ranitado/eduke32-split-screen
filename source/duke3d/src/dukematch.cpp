@@ -243,8 +243,9 @@ static int16_t s_navTeleDest[MAXSECTORS];    // destination sector of a transpor
 static int16_t s_navTeleSprite[MAXSECTORS];  // the transporter sprite
 static int16_t s_navTeleOut[MAXSECTORS];     // and the one it leads to
 static uint8_t s_navTeleAction[MAXSECTORS];
-static uint8_t s_navHazard[MAXSECTORS];
+static uint8_t s_navHazard[MAXSECTORS];      // 1: lava, slime... 2: a piston
 static int32_t s_navNoTele = -1;             // came out here and there is no way to step out and in again
+static int32_t s_navWeak;                    // for a player who a long fall could kill
 static uint8_t s_navNoHands[MAXSECTORS];     // a door or lift that players can't use by hand, only a switch
 static uint8_t s_navTouchplate[MAXWALLS];    // into such a door from the side where a touchplate opens it
 static int16_t s_navBarrier[MAXWALLS];       // what stands across an opening: a swinging door's sector, or MAXSECTORS + a sprite
@@ -374,6 +375,11 @@ static int32_t Nav_SectorIsHazard(int32_t const sectNum)
 
     if (G_CheckForSpaceFloor(sectNum) || G_CheckForSpaceCeiling(sectNum))
         return 1;
+
+    // Pistons crush whoever stands under them.
+    for (int32_t i = headspritesect[sectNum]; i >= 0; i = nextspritesect[i])
+        if (sprite[i].picnum == SECTOREFFECTOR && sprite[i].lotag == SE_25_PISTON)
+            return 2;
 
     return 0;
 }
@@ -902,7 +908,7 @@ static int32_t Nav_EdgePassable(int32_t const fromSect, int32_t const wallNum, u
             return 0;
     }
     else if (stepUp < -(96 << 8))
-        *pPenalty += 1536;  // long drop: allowed, but not the first choice
+        *pPenalty += s_navWeak ? 16384 : 1536;  // long drop: allowed, but not the first choice
 
     if (s_navHazard[toSect])
         *pPenalty += 16384;
@@ -1595,8 +1601,10 @@ static void DukeBot_Plan(int32_t const botNum)
         if (wall[w].nextsector >= 0 && Nav_EdgePassable(ps->cursectnum, w, &action, &penalty))
             s_navNoTele = -1;
     }
+    s_navWeak = sprite[ps->i].extra <= 25;
     Nav_Search(ps->cursectnum, myPos, blocked, blockedCount);
     s_navNoTele = -1;
+    s_navWeak = 0;
     b.planSect = ps->cursectnum;
 
     int32_t const armed = DukeBot_ArmedWell(ps);
@@ -1639,7 +1647,7 @@ static void DukeBot_Plan(int32_t const botNum)
             spritetype const *const s = &sprite[spriteNum];
             vec2_t const pos = { s->x, s->y };
             int32_t const cost = Nav_CostTo(s->sectnum, pos);
-            if (cost >= NAV_UNREACHABLE)
+            if (cost >= NAV_UNREACHABLE || s_navHazard[s->sectnum] == 2 || (healthLow && s_navHazard[s->sectnum]))
                 continue;
 
             int64_t score = (int64_t)value * 100000 / (cost + 1500);
@@ -2172,7 +2180,7 @@ static int32_t DukeBot_LineClear(vec2_t const from, int32_t const fromSect, vec2
             return sectNum == toSect ? 1 + doors : 0;  // the segment ends in this sector
 
         int32_t const nextSect = wall[exitWall].nextsector;
-        if (nextSect < 0)
+        if (nextSect < 0 || (s_navHazard[nextSect] && !s_navHazard[sectNum] && exitWall != okWall && nextSect != toSect))
             return 0;
 
         if (Nav_ClosedSwingingDoor(nextSect))
@@ -2445,6 +2453,16 @@ static void DukeBot_DeadInput(int32_t const botNum, input_t *const out)
     // The respawn button is edge triggered: tap it.
     if ((g_moveThingsCount & 3) == 0)
         out->bits |= BIT(SK_OPEN);
+}
+
+// Would moving this way soon end in lava or slime, or under a piston?
+static int32_t DukeBot_HazardAhead(DukePlayer_t const *const ps, int32_t const ang)
+{
+    int16_t sectNum = ps->cursectnum;
+    if (ps->inv_amount[GET_BOOTS] > 0)
+        return 0;
+    updatesector(ps->pos.x + (sintable[(ang + 512) & 2047] >> 5), ps->pos.y + (sintable[ang & 2047] >> 5), &sectNum);
+    return sectNum >= 0 && s_navHazard[sectNum];
 }
 
 static void DukeBot_Think(int32_t const botNum, input_t *const out)
@@ -2804,8 +2822,8 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
             }
         }
 
-        // Fight movement: keep the weapon's distance and strafe, unless we are going for an item.
-        if (!shrunk && !targetShrunk && !targetFrozen && (b.goalKind != BOTGOAL_ITEM || (!DukeBot_HealthLow(ps) && DukeBot_ArmedWell(ps))))
+        // Fight movement: keep the weapon's distance and strafe, unless we are going for an item or out of lava.
+        if (!shrunk && !targetShrunk && !targetFrozen && !s_navHazard[ps->cursectnum] && (b.goalKind != BOTGOAL_ITEM || (!DukeBot_HealthLow(ps) && DukeBot_ArmedWell(ps))))
         {
             if (--b.strafeTimer <= 0)
             {
@@ -2837,6 +2855,12 @@ static void DukeBot_Think(int32_t const botNum, input_t *const out)
 
             moveAng = getangle(mx, my);
             wantMove = 1;
+            if (DukeBot_HazardAhead(ps, moveAng))
+            {
+                b.strafeDir = -b.strafeDir;
+                moveAng = (toTarget + b.strafeDir * 512) & 2047;
+                wantMove = !DukeBot_HazardAhead(ps, moveAng);
+            }
 
             if (skill >= 2 && b.jumpTimer <= 0 && DukeBot_RandRange(100) < 3)
             {
