@@ -400,7 +400,6 @@ static int32_t s_svHops, s_svHopMisses;      // hops up a step too high to walk,
 static int32_t s_svClimbs, s_svClimbMisses;  // climbs up a ledge on an ally, and those that fell short
 static int32_t s_svLost;                     // enemies sealed away from every player
 static int32_t s_wavesCleared;
-static uint32_t s_clearedWaveBits; // which waves were cleared in this game (the map's star needs all ten)
 static int32_t s_lastStatusSecond;
 static int32_t s_endRequested;
 static int32_t s_announcedLastEnemies;
@@ -688,6 +687,7 @@ static int32_t Sv_AlivePlayers(void)
 struct SvClassInfo_t
 {
     int32_t radius;   // clip distance used by A_MoveSprite
+    int32_t halfW;    // half the width its widest member is drawn (the empty edges of its tile left out)
     int32_t halfH;    // half the sprite height (A_MoveSprite clips at the middle): the tallest member's, for headroom
     int32_t stepH;    // the shortest member's: the steps every member of the class can walk up
     int32_t hopH;     // how far its members rise to hop up a step too high to walk up (Sv_Hop; 0: they don't)
@@ -1019,6 +1019,7 @@ static int32_t Sv_PrevWall(int32_t const sectNum, int32_t const wallNum)
 }
 
 static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int32_t const wallNum);
+static int32_t Sv_RoomBlocked(int32_t cls, int32_t sectNum);
 
 // How far a point is from a wall, measured as clipmove does: it grows a wall by a square box (its
 // clip distance along x and along y), so this is the largest of the two, not a straight line.
@@ -1353,8 +1354,8 @@ static int32_t Sv_EdgePassable(int32_t const cls, int32_t const fromSect, int32_
             return 0;
 
         // Posts or crates standing across the opening (Piracy's balcony, sector 117) leave
-        // no way through it for this body.
-        if (Sv_OpeningBlocked(cls, fromSect, wallNum))
+        // no way through it for this body (into the room the player is in: they come to its way in).
+        if (toSect != s_lowRootSect && Sv_OpeningBlocked(cls, fromSect, wallNum))
             return 0;
 
         // The edge of the water a player swims in: only from a low shore (a ledge high above it
@@ -1704,7 +1705,9 @@ static void Sv_BuildNavData(void)
     // Walkers: troopers, pig cops and the small bosses (taller: the room they need). Their steps
     // are the troopers' and pig cops' (78 px at repeat 40, about 0.87 m with the margin).
     int32_t const walkLow = min(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40));
+    auto halfWidth = [](int32_t const tile, int32_t const repeat) -> int32_t { return tilesiz[tile].x * repeat / 10; };
     s_classInfo[SV_CLASS_WALK].radius = 192;
+    s_classInfo[SV_CLASS_WALK].halfW  = max(halfWidth(LIZTROOP, 40), halfWidth(PIGCOP, 40));
     s_classInfo[SV_CLASS_WALK].halfH  = max(max(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40)), max(halfHeight(BOSS1, 40), halfHeight(BOSS3, 40)));
     s_classInfo[SV_CLASS_WALK].stepH  = walkLow;
     s_classInfo[SV_CLASS_WALK].hopH   = SV_HOP_RISE;
@@ -1713,19 +1716,23 @@ static void Sv_BuildNavData(void)
     // Small bosses: the walkers' sizes (their halfH is the small bosses' already), as their own
     // class only so that their way climbs up no ledge (Sv_ClimbLink: they never climb).
     s_classInfo[SV_CLASS_SMALLBOSS] = s_classInfo[SV_CLASS_WALK];
+    s_classInfo[SV_CLASS_SMALLBOSS].halfW = max(halfWidth(BOSS1, 40), halfWidth(BOSS3, 40));
     // Jumpers: Enforcers (as wide as a trooper in Survival, A_MoveSprite) and Protector Drones.
     // Their scripts' own jump (Sv_JumpAi), taking off harder up a ledge on their way, gets them onto
     // ledges as high as a player's jump (3.7 m, see SV_JUMP_RISE), not only the ones the bots jump onto.
     s_classInfo[SV_CLASS_JUMP].radius = 192;
+    s_classInfo[SV_CLASS_JUMP].halfW  = max(halfWidth(LIZMAN, 40), halfWidth(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].halfH  = max(halfHeight(LIZMAN, 40), halfHeight(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].stepH  = min(halfHeight(LIZMAN, 40), halfHeight(NEWBEAST, 40));
     s_classInfo[SV_CLASS_JUMP].hopH   = SV_HOP_RISE;
     s_classInfo[SV_CLASS_JUMP].jumpH  = (Sv_JumpAi(SVK_ENFORCER) && Sv_JumpAi(SVK_PROTECTOR)) ? SV_JUMP_RISE : 0;
     s_classInfo[SV_CLASS_JUMP].fly    = 0;
     s_classInfo[SV_CLASS_FLY].radius  = 192;
+    s_classInfo[SV_CLASS_FLY].halfW   = max(max(halfWidth(OCTABRAIN, 40), halfWidth(DRONE, 40)), halfWidth(COMMANDER, 40));
     s_classInfo[SV_CLASS_FLY].halfH   = max(max(halfHeight(OCTABRAIN, 40), halfHeight(DRONE, 40)), halfHeight(COMMANDER, 40));
     s_classInfo[SV_CLASS_FLY].fly     = 1;
     s_classInfo[SV_CLASS_BIG].radius  = 512;  // Survival_EnemyClipDist
+    s_classInfo[SV_CLASS_BIG].halfW   = max(halfWidth(BOSS1, 80), halfWidth(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].halfH   = max(halfHeight(BOSS1, 80), halfHeight(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].stepH   = min(halfHeight(BOSS1, 80), halfHeight(BOSS3, 80));
     s_classInfo[SV_CLASS_BIG].hopH    = 0;  // (full size bosses don't hop)
@@ -1977,7 +1984,8 @@ static void Sv_BuildFlowField(int32_t const playerNum, int32_t const cls)
 
     // A player in the water: walkers may take the last step to its edge (they stop there).
     // A player crawling where this class can't stand (Castle's vent, sector 69), or somewhere too
-    // narrow for its middle (Sv_FindTightSectors): the same, at the way in. Not once they have
+    // narrow for its middle (Sv_FindTightSectors), or past a thing it can't get round
+    // (Sv_RoomBlocked): the same, at the way in. Not once they have
     // waited a minute for them while another player is out (s_outOfReach): then there is no way
     // to them.
     int32_t const waterRoot = (unsigned)rootSect < (unsigned)numsectors && sector[rootSect].lotag == ST_1_ABOVE_WATER;
@@ -1988,7 +1996,8 @@ static void Sv_BuildFlowField(int32_t const playerNum, int32_t const cls)
     {
         SvClassInfo_t const &ci = s_classInfo[cls];
         int32_t const gap = getflorzofslope(rootSect, rootPos.x, rootPos.y) - getceilzofslope(rootSect, rootPos.x, rootPos.y);
-        lowRoot = gap < (ci.fly ? 2 * ci.halfH + 256 : ci.halfH + 1024 + 256) || ((s_tight[rootSect] & (ci.fly ? SV_TIGHT_FLY : SV_TIGHT_WALK)) && cls != SV_CLASS_BIG);
+        lowRoot = gap < (ci.fly ? 2 * ci.halfH + 256 : ci.halfH + 1024 + 256) || ((s_tight[rootSect] & (ci.fly ? SV_TIGHT_FLY : SV_TIGHT_WALK)) && cls != SV_CLASS_BIG)
+                  || (!ci.fly && Sv_RoomBlocked(cls, rootSect));
         if (lowRoot && !s_outOfReach[playerNum])
             s_lowRootSect = rootSect;
     }
@@ -2217,6 +2226,8 @@ struct SvCandidate_t
 };
 
 static SvCandidate_t s_cand[SV_MAX_CANDIDATES];
+static int32_t s_candSeenTic[SV_CLASSES][SV_MAX_CANDIDATES];  // Sv_CandidateSeen, for this tic
+static uint8_t s_candSeen[SV_CLASSES][SV_MAX_CANDIDATES];
 static int32_t s_candCount;
 static int32_t s_curatedFirst;  // the map's own spots: s_cand[s_curatedFirst .. s_candCount - 1]
 
@@ -2768,6 +2779,7 @@ static void Sv_UpdateSpotSight(void)
 static void Sv_BuildCandidates(void)
 {
     s_candCount = 0;
+    Bmemset(s_candSeenTic, -1, sizeof(s_candSeenTic));
 
     // The DukeMatch start spots: usually at the edges of the map.
     for (int32_t i = 0; i < g_playerSpawnCnt; ++i)
@@ -2883,24 +2895,60 @@ static inline int32_t Sv_CandidateEyeZ(SvCandidate_t const &c)
     return c.z - min<int32_t>(c.gap / 2, 40 << 8);
 }
 
-// Would players see an enemy of this class standing here? Its feet, middle and head are checked
-// (a low wall hides only the feet); a full size boss shows above cover: its sides are checked too.
-static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
+// The left and right sides of an enemy standing at x,y (its feet at floorZ), as each player sees it:
+// past a door's jamb they show while its middle is hidden. Its edges, low and high, and halfway to them
+// (an edge may be inside a wall).
+static int32_t Sv_SidesSeenByPlayers(int32_t const x, int32_t const y, int32_t const floorZ, int32_t const ceilZ, int32_t const sectNum, int32_t const cls)
+{
+    SvClassInfo_t const &ci = s_classInfo[cls];
+    int32_t const midZ = max(floorZ - ci.halfH, ceilZ);
+    int32_t const heights[3] = { midZ, max(floorZ - (4 << 8), ceilZ), max(floorZ - 2 * ci.halfH + 1024, ceilZ) };
+    int32_t const halfway[2] = { midZ, max(floorZ - ci.halfH * 4 / 3, ceilZ) };  // (a flyer is wide higher up too)
+    for (int32_t p = 0; p < SV_MAX_HUMANS; ++p)
+    {
+        if (!Sv_PlayerAlive(p))
+            continue;
+        DukePlayer_t const *const ps = g_player[p].ps;
+        int32_t const dx = x - ps->pos.x, dy = y - ps->pos.y;
+        int32_t const len = max(FindDistance2D(dx, dy), 1);
+        for (int32_t side = 0; side < 4; ++side)
+        {
+            int32_t const off = ((side & 1) ? ci.halfW : -ci.halfW) / ((side & 2) ? 2 : 1);
+            int32_t const sx = x - (int32_t)((int64_t)dy * off / len), sy = y + (int32_t)((int64_t)dx * off / len);
+            int16_t sideSect = (int16_t)sectNum;
+            updatesector(sx, sy, &sideSect);
+            if (sideSect < 0 || (sideSect != sectNum && !cansee(x, y, midZ, sectNum, sx, sy, midZ, sideSect)))
+                continue;  // (inside a wall, or in the room behind it)
+            for (int32_t k = 0; k < ((side & 2) ? (cls == SV_CLASS_FLY ? 2 : 1) : cls == SV_CLASS_BIG ? 3 : 2); ++k)
+                if (cansee(ps->pos.x, ps->pos.y, ps->pos.z, ps->cursectnum, sx, sy, (side & 2) ? halfway[k] : heights[k], sideSect))
+                    return 1;
+        }
+    }
+    return 0;
+}
+
+// Would players see an enemy of this class standing here? Its feet, middle, head and sides are
+// checked (a low wall hides only the feet, a door's top all but the feet); a full size boss shows
+// above cover: its sides are checked there too.
+static int32_t Sv_StandingSeen(SvCandidate_t const &c, int32_t const cls)
 {
     int32_t const eyeZ = Sv_CandidateEyeZ(c);
     if (Sv_PointSeenByPlayers(c.x, c.y, eyeZ, c.sect))
         return 1;
     int32_t const halfH = s_classInfo[cls].halfH;
     int32_t const ceilZ = c.z - c.gap + 512;
-    int32_t const heights[3] = { c.z - (24 << 8), c.z - halfH, c.z - 2 * halfH };
-    for (int32_t k = 0; k < 3; ++k)
+    int32_t const heights[4] = { c.z - (4 << 8), c.z - (24 << 8), c.z - halfH, c.z - 2 * halfH };
+    for (int32_t k = 0; k < 4; ++k)
         if (Sv_PointSeenByPlayers(c.x, c.y, max(heights[k], ceilZ), c.sect))
             return 1;
+    if (Sv_SidesSeenByPlayers(c.x, c.y, c.z, ceilZ, c.sect, cls))
+        return 1;
     if (cls == SV_CLASS_FLY)
     {
         // A flyer comes in up in the air (Sv_SpawnEnemy): seen up there?
         int32_t const flyZ = max<int32_t>(c.z - c.gap + 2 * halfH + 1024, c.z - (40 << 8));
-        return Sv_PointSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect) || Sv_PointSeenByPlayers(c.x, c.y, max(flyZ - 2 * halfH, ceilZ), c.sect);
+        return Sv_PointSeenByPlayers(c.x, c.y, flyZ - halfH, c.sect) || Sv_PointSeenByPlayers(c.x, c.y, max(flyZ - 2 * halfH, ceilZ), c.sect)
+               || Sv_SidesSeenByPlayers(c.x, c.y, flyZ, ceilZ, c.sect, cls);
     }
     if (cls != SV_CLASS_BIG)
         return 0;
@@ -2920,6 +2968,20 @@ static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
             return 1;
     }
     return 0;
+}
+
+// The same, each spawn point looked at once a tic at most (a wave's squads are planned in one).
+static int32_t Sv_CandidateSeen(SvCandidate_t const &c, int32_t const cls)
+{
+    int32_t const i = (int32_t)(&c - s_cand);
+    if ((unsigned)i >= (unsigned)s_candCount)
+        return Sv_StandingSeen(c, cls);
+    if (s_candSeenTic[cls][i] != s_tic)
+    {
+        s_candSeenTic[cls][i] = s_tic;
+        s_candSeen[cls][i] = (uint8_t)Sv_StandingSeen(c, cls);
+    }
+    return s_candSeen[cls][i];
 }
 
 // Where a player counts as being: a diver is under the water's surface (the map keeps the under
@@ -3683,6 +3745,13 @@ static inline int32_t Sv_KindClass(int32_t kind)
     return s_kinds[kind].big ? SV_CLASS_BIG : s_kinds[kind].cls;
 }
 
+// Alive, or frozen (pal 1, no health): the wave waits until somebody shatters it. A small Overlord
+// never thaws, so it keeps its mark.
+static inline int32_t Sv_Stands(spritetype const *const s)
+{
+    return s->extra > 0 || s->pal == 1;
+}
+
 static int32_t Sv_EnemyAlive(SvEnemy_t const &e)
 {
     spritetype const *const s = &sprite[e.sprite];
@@ -3694,8 +3763,7 @@ static int32_t Sv_EnemyAlive(SvEnemy_t const &e)
     // joins the wave, Survival_ReconPilot): it counts until then, so the wave doesn't end before.
     if (e.kind == SVK_RECON)
         return 1;
-    // Frozen enemies (pal 1, no health) still count until somebody shatters them.
-    return s->extra > 0 || s->pal == 1;
+    return Sv_Stands(s);
 }
 
 static int32_t Sv_PendingEnemies(void)
@@ -5023,6 +5091,18 @@ static int32_t Sv_OpeningBlocked(int32_t const cls, int32_t const fromSect, int3
     return 1;
 }
 
+// Things stand across every way into this sector (Duke-Burger's cell 69, where a player squeezes in
+// past what hangs there).
+static int32_t Sv_RoomBlocked(int32_t const cls, int32_t const sectNum)
+{
+    if (s_blockerCount[sectNum] == 0)
+        return 0;
+    for (int32_t w = sector[sectNum].wallptr, end = w + sector[sectNum].wallnum; w < end; ++w)
+        if (wall[w].nextsector >= 0 && !(wall[w].cstat & 1) && !Sv_OpeningBlocked(cls, wall[w].nextsector, wall[w].nextwall))
+            return 0;
+    return 1;
+}
+
 // Sectors where the middle of a walker, a jumper or a flyer fits nowhere: anywhere in them it would
 // be nearer than its radius (its clip distance in A_MoveSprite) to a wall that stops it (a white
 // wall, a blocking one: glass, a fence, or a step up too high but for a flyer), of that sector or
@@ -5227,7 +5307,8 @@ static void Sv_FindDecks(void)
         for (int32_t w = sector[s].wallptr, end = w + sector[s].wallnum; w < end && s_deckWallCount < SV_MAX_DECK_WALLS; ++w)
         {
             int32_t const n = wall[w].nextsector;
-            if ((unsigned)n >= (unsigned)numsectors || s_deckZ[n] != INT32_MIN || (unsigned)wall[w].nextwall >= (unsigned)numwalls)
+            if ((unsigned)n >= (unsigned)numsectors || s_deckZ[n] != INT32_MIN || (unsigned)wall[w].nextwall >= (unsigned)numwalls
+                || (wall[wall[w].nextwall].cstat & 1))  // (a wall that blocks is no way onto it: the shelf in Duke-Burger's cell)
                 continue;
             vec2_t const mid = Sv_WallMid(w);
             if (klabs(getflorzofslope(n, mid.x, mid.y) - s_deckZ[s]) > step)
@@ -5327,11 +5408,15 @@ static int32_t Sv_WalkClear(int32_t const cls, int32_t const sectNum, vec2_t con
     int32_t const startWall = sector[sectNum].wallptr;
     int32_t const endWall = startWall + sector[sectNum].wallnum;
     vec2_t const ends[2] = { a, b };
+    int32_t const minX = min(a.x, b.x) - 2 * clearance, maxX = max(a.x, b.x) + 2 * clearance;
+    int32_t const minY = min(a.y, b.y) - 2 * clearance, maxY = max(a.y, b.y) + 2 * clearance;
 
     for (int32_t w = startWall; w < endWall; ++w)
     {
         vec2_t const c = { wall[w].x, wall[w].y };
         vec2_t const d = { wall[wall[w].point2].x, wall[wall[w].point2].y };
+        if (max(c.x, d.x) < minX || min(c.x, d.x) > maxX || max(c.y, d.y) < minY || min(c.y, d.y) > maxY)
+            continue;  // too far off the walk to matter
         if (!Sv_WallBlocksWay(cls, sectNum, w, playerNum) && !Sv_HighLedge(cls, sectNum, w, ends))
         {
             int32_t const next = wall[w].nextsector;
@@ -5374,12 +5459,9 @@ static int32_t Sv_RoomAt(int32_t const cls, int32_t const sectNum, vec2_t const 
     int32_t const endWall = startWall + sector[sectNum].wallnum;
 
     for (int32_t w = startWall; w < endWall; ++w)
-    {
-        if (!Sv_WallBlocks(cls, sectNum, w))
-            continue;
-        if (Sv_PointSegmentDist(p.x, p.y, wall[w].x, wall[w].y, wall[wall[w].point2].x, wall[wall[w].point2].y) < clearance)
+        if (Sv_PointSegmentDist(p.x, p.y, wall[w].x, wall[w].y, wall[wall[w].point2].x, wall[wall[w].point2].y) < clearance
+            && Sv_WallBlocks(cls, sectNum, w))
             return 0;
-    }
     return !Sv_InBlocker(sectNum, p, clearance);
 }
 
@@ -7740,7 +7822,14 @@ int32_t Survival_KeepOutOfWall(int32_t const spriteNum, int32_t const newSect)
         return 0;  // (a parallaxed floor doesn't clip)
     int32_t const floorZ = getflorzofslope(newSect, s->x, s->y);
     int32_t const midZ = s->z - 2 * tilesiz[s->picnum].y * s->yrepeat;
-    return floorZ < getflorzofslope(s->sectnum, s->x, s->y) - 256 && floorZ <= midZ + 1023;
+    if (floorZ < getflorzofslope(s->sectnum, s->x, s->y) - 256 && floorZ <= midZ + 1023)
+        return 1;
+    // Nor under a ceiling its middle doesn't fit below, by the same rule (Red Light District's 113
+    // held a small Overlord for ten minutes).
+    if (sector[newSect].ceilingstat & 1)
+        return 0;
+    int32_t const ceilZ = getceilzofslope(newSect, s->x, s->y);
+    return ceilZ > getceilzofslope(s->sectnum, s->x, s->y) + 256 && ceilZ >= midZ - 1023;
 }
 
 // Nor does one step off an edge into a pocket (A_MoveSprite): its way never leads there
@@ -9097,7 +9186,7 @@ static void Sv_UpdateMarks(void)
             if (m.sprite < 0)
                 continue;
             int32_t const slot = s_enemySlot[m.sprite];
-            if (slot < 0 || s_enemy[slot].spawnTic != m.spawnTic || sprite[m.sprite].extra <= 0 || s_enemy[slot].plainRun[p] >= 2)
+            if (slot < 0 || s_enemy[slot].spawnTic != m.spawnTic || !Sv_Stands(&sprite[m.sprite]) || s_enemy[slot].plainRun[p] >= 2)
                 m.sprite = -1;
         }
 
@@ -9107,7 +9196,7 @@ static void Sv_UpdateMarks(void)
         for (int32_t i = 0; i < s_enemyCount; ++i)
         {
             SvEnemy_t const &e = s_enemy[i];
-            if (sprite[e.sprite].extra <= 0 || e.plainRun[p] > 0 || (e.plainTic[p] > 0 && s_tic - e.plainTic[p] < 3 * SV_TICS / 2))
+            if (!Sv_Stands(&sprite[e.sprite]) || e.plainRun[p] > 0 || (e.plainTic[p] > 0 && s_tic - e.plainTic[p] < 3 * SV_TICS / 2))
                 continue;
             int32_t marked = 0;
             for (int32_t k = 0; k < SV_MAX_MARKS && !marked; ++k)
@@ -9214,7 +9303,7 @@ static void Sv_UpdateEnemyNear(void)
         {
             SvEnemy_t &e = s_enemy[i];
             spritetype const *const s = &sprite[e.sprite];
-            if (s->extra <= 0)
+            if (!Sv_Stands(s))
                 continue;
 
             if (Sv_InPlainView(ps, s, s_classInfo[e.cls].halfH))
@@ -9657,7 +9746,6 @@ void Survival_OnEnemyShot(int32_t const spriteNum)
 static void Sv_WaveCleared(void)
 {
     ++s_wavesCleared;
-    s_clearedWaveBits |= 1u << (s_wave - 1);
     OSD_Printf("SV: wave %d cleared at %d s (kills %d, stuck events %d) (hops %d, hop misses %d, climbs %d, "
                "climb misses %d, jumps %d, jump misses %d, lost %d)\n", s_wave, s_tic / SV_TICS, s_kills, s_stuckEvents,
                s_svHops, s_svHopMisses, s_svClimbs, s_svClimbMisses, s_jumpCount, s_jumpMisses, s_svLost);
@@ -9682,11 +9770,6 @@ static void Sv_WaveCleared(void)
         s_announcedLastEnemies = 0;
         S_PlaySound(s_soundVictory);
         OSD_Printf("SV: victory after %d s\n", s_tic / SV_TICS);
-        // The map's star for this difficulty (Survival Options), saved now. Only when each of the
-        // ten waves was cleared in this game (not after a later start or an sv_wave skip).
-        if (s_clearedWaveBits == (1u << SURVIVAL_WAVES) - 1)
-        {
-        }
         return;
     }
 
@@ -10066,7 +10149,6 @@ static void Sv_ResetState(void)
     s_svHops = s_svHopMisses = s_svClimbs = s_svClimbMisses = s_svLost = 0;
     s_jumpCount = s_jumpMisses = 0;
     s_wavesCleared = 0;
-    s_clearedWaveBits = 0;
     s_lastStatusSecond = 0;
     s_endRequested = 0;
     s_announcedLastEnemies = 0;
@@ -10900,7 +10982,9 @@ static SvMapItem_t const s_mapItems[] = {
     { 0, 41, 52, 25376, 48911 },  // chaingun ammo
     { 0, 47, 260, 16518, 46140 },  // pipebombs
     { 0, 44, 73, 26112, 43008 },  // missiles
-    // Red Light District: its pistol, chaingun, shotgun and missile launcher are all there is.
+    // Red Light District: a pistol, a shotgun and a missile launcher are all players get to.
+    { 1, 22, 77, -10752, 33280 },  // chaingun
+    { 1, 44, 39, -3072, 8192 },  // missiles
     { 1, 24, 174, 2304, 20160 },  // freezethrower
     { 1, 25, 239, 7577, 31488 },  // shrinker
     { 1, 29, 205, -11827, 7616 },  // devastator
@@ -11336,13 +11420,6 @@ int32_t Survival_ScalePlayerDamage(int32_t const playerNum, int32_t const attack
     return total / 100;
 }
 
-// A_RadiusDamage: an explosive shell's blast on the player who fired it. The blast reaches as far
-// as a pipe bomb's (2500, 7 m) at nearly a rocket's strength (128), and goes off 1 m in front of
-// what the shell hit: a wall 3 m away cost the shooter 96 to 128 before the share, one 7 m away
-// still 32 to 64. Now it reaches them only within 2 m of their body (feet to eyes, so a shot at
-// their feet counts as close), from a quarter of the shell's strength at contact down to nothing
-// at 2 m, before the share. Everyone else still takes the whole blast. -1: not the shooter.
-#define SV_SHELL_SELF_REACH (2 * SV_METER)
 // A_IncurDamage: a player just back in a wave, whom enemies and team mates can't hurt yet. Their
 // hits are dropped whole: no red flash, blood, pain sound or shove that would look like damage.
 int32_t Survival_PlayerProtected(int32_t const playerNum, int32_t const attackerSprite)
@@ -12026,7 +12103,7 @@ int32_t Survival_HudMarkers(int32_t const playerNum, SurvivalMarker_t *const mar
     for (int32_t k = 0; k < SV_MAX_MARKS; ++k)
     {
         SvMark_t const &mark = s_marks[playerNum][k];
-        if (n >= maxMarkers || mark.sprite < 0 || s_enemySlot[mark.sprite] < 0 || sprite[mark.sprite].extra <= 0)
+        if (n >= maxMarkers || mark.sprite < 0 || s_enemySlot[mark.sprite] < 0 || !Sv_Stands(&sprite[mark.sprite]))
             continue;
         spritetype const *const s = &sprite[mark.sprite];
         SurvivalMarker_t &m = markers[n++];
@@ -12418,7 +12495,7 @@ void Survival_ResultPrompts(char *const again, char *const menu, int32_t const s
 int32_t Survival_ResultChoice(void)
 {
     // Enter or A only: I_AdvanceTrigger() takes Space too, which is Jump in a game.
-    int32_t const choice = I_AdvanceTrigger() ? 1 : (I_ReturnTrigger() || I_EscapeTrigger()) ? 2 : 0;
+    int32_t const choice = I_TextSubmit() ? 1 : (I_ReturnTrigger() || I_EscapeTrigger()) ? 2 : 0;
     s_playAgain = choice == 1;
     return choice;
 }

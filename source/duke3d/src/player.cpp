@@ -5890,9 +5890,9 @@ void P_ProcessInput(int playerNum)
                 // why does this even exist?
                 if (klabs(Zdiff) < pPlayer->floorzcutoff)
                     Zdiff = 0;
-                // Duke Match: a shrunk player stays at the floor as in the original, so that he can be stomped on
-                // (otherwise he sinks further below it with every tic, out of everybody's reach).
-                else if (!playerShrunk || ((g_netServer || ud.multimode > 1) && !GTFLAGS(GAMETYPE_PLAYERSFRIENDLY)))
+                // Duke Match and Survival: a shrunk player stays at the floor as in the original, so that he can be
+                // stomped on (otherwise he sinks further below it with every tic, out of everybody's reach).
+                else if (!playerShrunk || g_survivalMode || ((g_netServer || ud.multimode > 1) && !GTFLAGS(GAMETYPE_PLAYERSFRIENDLY)))
                     pPlayer->pos.z += Zdiff;
 
                 pPlayer->vel.z -= pPlayer->floorzrebound;

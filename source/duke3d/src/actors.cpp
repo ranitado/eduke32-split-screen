@@ -3701,7 +3701,8 @@ ACTOR_STATIC void G_MoveWeapons(void)
                                                 (spriteXvel * (sintable[pSprite->ang & 2047])) >> 14 >> (int)!projectileMoved, spriteZvel >> (int)!projectileMoved },
                                                 (A_CheckSpriteFlags(spriteNum, SFLAG_NOCLIP) ? 0 : CLIPMASK1));
 
-                if (pSprite->picnum == RPG && (unsigned) pSprite->yvel < MAXSPRITES)  // RPG_YVEL
+                if (pSprite->picnum == RPG && (unsigned) pSprite->yvel < MAXSPRITES  // RPG_YVEL
+                    && sprite[pSprite->yvel].sectnum != MAXSECTORS)  // (its target still there: a gibbed one crashed the game)
                     if (FindDistance2D(pSprite->x - sprite[pSprite->yvel].x, pSprite->y - sprite[pSprite->yvel].y) < 256)
                         moveSprite = 49152 | pSprite->yvel;
 
@@ -7887,6 +7888,16 @@ ACTOR_STATIC void G_MoveEffectors(void)   //STATNUM 3
             {
                 if (klabs(pSector->floorz-pData[2]) <= SP(spriteNum))
                 {
+                    // The cars that move after this one take their last step too: each trip left them
+                    // one further behind, and after some 50 the lift ran away with its riders.
+                    for (j = nextspritestat[spriteNum]; j >= 0; j = nextspritestat[j])
+                        if (sprite[j].lotag == SE_17_WARP_ELEVATOR && sprite[j].hitag == spriteHitag)
+                        {
+                            int const step = pData[0] * (SP(j) << 2);
+                            sector[sprite[j].sectnum].floorz += step;
+                            sector[sprite[j].sectnum].ceilingz += step;
+                        }
+
                     G_ActivateWarpElevators(spriteNum,0);
                     break;
                 }

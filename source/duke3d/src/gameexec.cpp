@@ -909,6 +909,11 @@ GAMEEXEC_STATIC void VM_Move(void)
                 }
             }
 
+            // Survival: in a low room these limits under the ceiling put a flyer below the floor,
+            // out of sight and through under the walls.
+            if (g_survivalMode && sector[vm.pSprite->sectnum].lotag != ST_1_ABOVE_WATER)
+                vm.pSprite->z = min<int32_t>(vm.pSprite->z, VM_GetFlorZOfSlope());
+
             if (vm.playerDist < 960 && vm.pSprite->xrepeat > 16)
             {
                 spriteXvel = -(1024 - vm.playerDist);
@@ -5764,6 +5769,9 @@ breakfor:
                 insptr++;
                 if (vm.pSprite->picnum != APLAYER)
                     vm.pActor->tempang = vm.pSprite->pal;
+                // Survival: a small boss thaws this way, not by "getlastpal" (which gives it 1 health).
+                if (g_survivalMode && vm.pSprite->pal == 1 && vm.pSprite->extra == 0)
+                    vm.pSprite->extra = 1;
                 vm.pSprite->pal = *insptr++;
                 dispatch();
 

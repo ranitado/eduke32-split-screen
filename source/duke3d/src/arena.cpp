@@ -48,6 +48,7 @@ static ArenaSector const s_hollywoodSectors[] = {
     { 94, 0, AC_CLOSE, 0 },   // the vent from the projection booth's stairs
     { 263, 0, AC_CLOSE, 0 },  // its other end, above the restroom
     { 299, 17, AC_TAG, 0 },   // the lobby's lift up to a secret room: it stays down
+    { 55, 17, AC_TAG, 0 },    // the cinema's lift up to the machine room, where nobody could follow: it stays up
     { 259, 0, AC_FLOOR, -49152 },  // the shaft in the cinema's roof, a way in only: level with the roof
 };
 static ArenaSprite const s_hollywoodSprites[] = {
@@ -73,6 +74,7 @@ static ArenaSector const s_redLightSectors[] = {
 };
 static ArenaWall const s_redLightWalls[] = {
     { 221, 7 }, { 222, 7 }, { 223, 7 }, { 224, 7 },  // book store: the tops of the two shelves in the middle
+    { 668, 114 },  // the window from the roofs into the level's exit: a Protector Drone jumped in there and never got out
     { 982, 8 }, { 983, 8 }, { 984, 8 }, { 985, 8 },
 };
 static ArenaSprite const s_redLightSprites[] = {
@@ -85,6 +87,8 @@ static ArenaSprite const s_redLightSprites[] = {
 // Movie Set
 static ArenaSector const s_movieSetSectors[] = {
     { 89, 0, AC_CLOSE, 0 },  // the secret room beside the moon, a way into the vents
+    { 91, 0, AC_CLOSE, 0 }, { 93, 0, AC_CLOSE, 0 }, { 99, 0, AC_CLOSE, 0 },  // the vents' other mouths, high over the stages
+    { 100, 0, AC_CLOSE, 0 }, { 124, 0, AC_CLOSE, 0 }, { 126, 0, AC_CLOSE, 0 },
     { 153, 0, AC_FLOOR, 0 }, // the moon's stage: no deeper than enemies climb out of (it was 12288)
 };
 static ArenaWall const s_movieSetWalls[] = {
@@ -117,10 +121,17 @@ static ArenaSector const s_dukeBurgerSectors[] = {
     { 158, 0, AC_CLOSE, 0 },  // from the kitchen
     { 132, 0, AC_CLOSE, 0 },  // and from the restaurant
     { 320, 20, AC_LOCK, 0 },  // the secret room above the restroom
+    { 101, 20, AC_LOCK, 0 },  // the secret room above a cell
+    { 318, 0, AC_CLOSE, 0 },  // the way up into the secret store room by the gate
+    { 313, 32767, AC_CLOSE, 0 },  // the closet behind the morgue's turning wall (its switch is off, below)
 };
 static ArenaSprite const s_dukeBurgerSprites[] = {
     { 339, TOUCHPLATE__, AS_DELETE, 0 },  // the dumpster that takes a player up to the prison's wall
     { 743, ACTIVATOR__, AS_DELETE, 0 },   // the secret room's switch
+    { 733, ACTIVATOR__, AS_DELETE, 0 },   // the turning wall's: enemies in the closet behind it never got out
+    { 368, MASKWALL4__, AS_DELETE, 0 }, { 369, MASKWALL4__, AS_DELETE, 0 },  // the barred doors of three cells: enemies
+    { 370, MASKWALL4__, AS_DELETE, 0 }, { 371, MASKWALL4__, AS_DELETE, 0 },  // came in behind them, shut in until somebody
+    { 378, MASKWALL4__, AS_DELETE, 0 }, { 379, MASKWALL4__, AS_DELETE, 0 },  // shoots the door down
 };
 
 static ArenaPatch const s_arenaPatches[] = {
