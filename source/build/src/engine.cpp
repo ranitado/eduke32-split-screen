@@ -6695,7 +6695,9 @@ draw_as_face_sprite:
         if (rx-1 < lx)
             return;
 
-        for (x=lx; x<=rx; x++)
+        // rx is the column after the view, not drawn below: for a view at the right edge of the
+        // screen there is no startumost/startdmost for it.
+        for (x=lx; x<=rx && x+windowxy1.x < xdim; x++)
         {
             uwall[x] = max<int>(uwall[x],startumost[x+windowxy1.x]-windowxy1.y);
             dwall[x] = min<int>(dwall[x],startdmost[x+windowxy1.x]-windowxy1.y);
