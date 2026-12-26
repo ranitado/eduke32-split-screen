@@ -163,6 +163,7 @@ static int32_t s_matchTics;         // game tics played in the current match
 static int32_t s_matchOver;
 static int32_t s_matchOverTics;
 static int32_t s_matchWinner = -1;  // -1: draw
+static int32_t s_nextLevel;         // chosen when the match ends: it takes a look at the files of every map
 static int32_t s_pendingNextMap;
 static int32_t s_lives[MAXPLAYERS];
 static int32_t s_deaths[MAXPLAYERS];  // by others (the count in frags[][] is a byte)
@@ -3295,6 +3296,8 @@ static void DukeMatch_QuoteAllHumans(char const *const text)
             P_DoQuote(QUOTE_RESERVED4, g_player[i].ps);
 }
 
+static int32_t DukeMatch_NextLevel(int32_t levelNum);
+
 static void DukeMatch_EndMatch(char const *const reason)
 {
     if (s_matchOver)
@@ -3302,6 +3305,7 @@ static void DukeMatch_EndMatch(char const *const reason)
 
     s_matchOver = 1;
     s_matchOverTics = 0;
+    s_nextLevel = DukeMatch_NextLevel(g_redSplitDukeMatchLevel);
 
     for (int32_t TRAVERSE_CONNECT(i))
         if (g_player[i].ps != nullptr && g_player[i].ps->ftq == QUOTE_DEAD)
@@ -4222,7 +4226,7 @@ void DukeMatch_DrawScoreboard(void)
 
     if (s_matchOver)
     {
-        Bsnprintf(text, sizeof(text), "Next: %s", DukeMatch_LevelName(DukeMatch_NextLevel(g_redSplitDukeMatchLevel)));
+        Bsnprintf(text, sizeof(text), "Next: %s", DukeMatch_LevelName(s_nextLevel));
         minitext(52, y + 4, text, 0, orient);
         if (s_matchOverTics > REALGAMETICSPERSEC * 3)
             minitext(206, y + 4, "Fire to continue", 0, orient);
@@ -4336,7 +4340,7 @@ void DukeMatch_MainLoopUpdate(void)
     {
         s_pendingNextMap = 0;
         dukematch_options_t options = g_dukeMatchOptions;
-        options.level = DukeMatch_NextLevel(options.level);
+        options.level = s_nextLevel;
         DMLOG(1, "next map: %s\n", DukeMatch_LevelName(options.level));
         DukeMatch_StartMatch(options, 1);
         return;
