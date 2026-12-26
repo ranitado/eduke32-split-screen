@@ -283,10 +283,15 @@ static int32_t G_EnsureSplitScreenPlayerSprite(int32_t const playerNum)
     }
 
     auto * const primary = g_player[myconnectindex].ps;
-    if (primary == nullptr || primary->cursectnum < 0)
+    if (primary == nullptr || (unsigned)primary->i >= MAXSPRITES)
         return ps->i;
 
-    spriteNum = A_InsertSprite(primary->cursectnum, primary->pos.x, primary->pos.y, primary->pos.z,
+    // Player 1 can be outside the map (no clipping, a squeeze): the sprite is still in a sector then.
+    int32_t const sectNum = primary->cursectnum >= 0 ? primary->cursectnum : sprite[primary->i].sectnum;
+    if ((unsigned)sectNum >= (unsigned)numsectors)
+        return ps->i;
+
+    spriteNum = A_InsertSprite(sectNum, primary->pos.x, primary->pos.y, primary->pos.z,
                                APLAYER, 0, 0, 0, fix16_to_int(primary->q16ang), 0, 0, 0, STAT_PLAYER);
     if ((unsigned)spriteNum >= MAXSPRITES)
         return ps->i;
