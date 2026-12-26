@@ -3869,6 +3869,8 @@ void DukeMatch_StartMatch(dukematch_options_t options, int32_t const samePlayers
     ud.m_respawn_items = 1;
     ud.m_respawn_inventory = 1;
     ud.overhead_on = ud.last_overhead = 0;
+    // The cheats of a campaign don't come along: they would be the bots' too, and nobody could die.
+    ud.god = ud.noclip = ud.cashman = 0;
 
     if (!samePlayers)
     {
