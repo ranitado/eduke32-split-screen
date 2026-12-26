@@ -10155,6 +10155,7 @@ static void Sv_ResetState(void)
         s_hitBy[i] = -1;
         s_countedPic[i] = -1;
         s_zeroPic[i] = -1;
+        s_shotTic[i] = 0;  // (s_tic starts again)
     }
     s_stuckEvents = 0;
     s_svHops = s_svHopMisses = s_svClimbs = s_svClimbMisses = s_svLost = 0;
