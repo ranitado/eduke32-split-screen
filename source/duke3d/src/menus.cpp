@@ -179,6 +179,7 @@ static void creditsminitext(int32_t x, int32_t y, const char *t, int32_t p)
 #pragma pack(push,1)
 static savehead_t savehead;
 #pragma pack(pop)
+static int32_t saveheadAddon;  // the add-on of Load Game's selected save
 
 static void Menu_DrawBackground(const vec2_t origin)
 {
@@ -5213,16 +5214,28 @@ static void Menu_DrawVerifyPrompt(int32_t x, int32_t y, const char * text, int n
 #endif
 }
 
+static char const *Menu_GetSkillNameForAddon(int32_t addonNum, int32_t skillIndex);
+
 static void msaveloadtext(const vec2_t& origin, int level, int volume, int skill, const char *boardfn, int16_t /*health*/, int32_t levelsCompleted,
-                          int32_t secrets, int32_t maxSecrets)
+                          int32_t secrets, int32_t maxSecrets, int32_t addonNum)
 {
     int const xoffset  = 22;
     int const xoffset2 = FURY ? 56 : 72;
     int yoffset = 150 + SAVELOAD_LAYOUT_YSHIFT + ((!!FURY)<<1);
     int const boxHeight = 42 - ((!!FURY)<<1);
 
-    auto name = g_mapInfo[(volume * MAXLEVELS) + level].name;
-    auto vname = g_volumeNames[volume];
+    char const *name = g_mapInfo[(volume * MAXLEVELS) + level].name;
+    char const *vname = g_volumeNames[volume];
+
+    // The names of another add-on's levels are not loaded.
+    if (addonNum != g_addonNum)
+    {
+        name = nullptr;
+        vname = ME_EPISODE_BASEGAME.name;
+        for (auto const &addon : Menu_AddonEpisodes)
+            if (addon.addonNum == addonNum)
+                vname = addon.name;
+    }
 
     Menu_BlackRectangle(origin.x + ((xoffset-2)<<16), origin.y + ((yoffset-2)<<16), 178<<16, boxHeight<<16, 1);
 
@@ -5251,7 +5264,8 @@ static void msaveloadtext(const vec2_t& origin, int level, int volume, int skill
     if (skill > 0)
     {
         mminitext(origin.x + (xoffset << 16), origin.y + (yoffset << 16), "Difficulty:", MF_Minifont.pal_deselected_right);
-        mminitext(origin.x + (xoffset2 << 16), origin.y + (yoffset << 16), localeLookup(g_skillNames[skill-1]), MF_Minifont.pal_selected_right);
+        mminitext(origin.x + (xoffset2 << 16), origin.y + (yoffset << 16), localeLookup(addonNum == g_addonNum ? g_skillNames[skill-1] : Menu_GetSkillNameForAddon(addonNum, skill-1)),
+                  MF_Minifont.pal_selected_right);
         yoffset += 8;
     }
 
@@ -5565,7 +5579,7 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
             G_ReadSaveDetailsMetadata(msv.brief.path, &secrets, &maxSecrets, &levelsCompleted);
 
             msaveloadtext(origin, savehead.levnum, savehead.volnum, savehead.skill,
-                          savehead.boardfn, savehead.health, levelsCompleted, secrets, maxSecrets);
+                          savehead.boardfn, savehead.health, levelsCompleted, secrets, maxSecrets, saveheadAddon);
         }
         break;
     }
@@ -5627,7 +5641,7 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t* entry, const vec2_t origin)
         int32_t const levelsCompleted = M_GetReplayCampaignLevelsCompleted();
 
         msaveloadtext(origin, ud.level_number, ud.volume_number, ud.player_skill,
-                              currentboardfilename, sprite[g_player[myconnectindex].ps->i].extra, levelsCompleted, secrets, -1);
+                              currentboardfilename, sprite[g_player[myconnectindex].ps->i].extra, levelsCompleted, secrets, -1, g_addonNum);
         break;
     }
 
@@ -6246,7 +6260,10 @@ static void Menu_EntryFocus(/*MenuEntry_t *entry*/)
         {
             savebrief_t & sv = g_menusaves[M_LOAD.currentEntry].brief;
             if (sv.isValid())
+            {
+                saveheadAddon = Menu_GetAddonForSave(sv);
                 G_LoadSaveHeaderNew(sv.path, &savehead);
+            }
         }
         break;
 
