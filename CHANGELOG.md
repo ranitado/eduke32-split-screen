@@ -13,7 +13,7 @@
 - Each player opens the map only in their own view, and level titles, earthquakes, lightning and security cameras work for all the players.
 - The weapon can be changed while fire is held, and picking up a weapon while firing no longer takes away the one in use.
 - Sounds near any player are heard, not only those near player 1.
-- Fixed a crash with rockets, lifts that ran away from their riders and many other bugs. Saved games and settings from v0.7 still work.
+- Fixed a freeze when pausing, a crash with rockets, sounds that went missing for the rest of a level, lifts that ran away from their riders and many other bugs. Saved games and settings from v0.7 still work.
 
 ## v0.7
 

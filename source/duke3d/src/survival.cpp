@@ -10286,6 +10286,8 @@ void Survival_StartGame(int32_t const samePlayers)
     Sv_SetMenuSettings({ s_level / MAXLEVELS, s_level % MAXLEVELS, 2, 1, 0, 0, 0, 1, 1, 1, o.friendlyFire != 0, 0 });
     boardfilename[0] = 0;
     currentboardfilename[0] = 0;
+    // The cheats of a campaign don't come along (as in a Duke Match): nobody could die.
+    ud.god = ud.noclip = ud.cashman = 0;
 
     if (!samePlayers)
     {
