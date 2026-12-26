@@ -243,7 +243,8 @@ static void drawlinepixels(int32_t x1, int32_t y1, int32_t x2, int32_t y2, char 
         for (; i<daend; i++)
         {
             j = (plc>>12);
-            if ((i >= startumost[j]) && (i < startdmost[j]))
+            // (a line that ends on the right edge can round to the column after it)
+            if (((unsigned)j < (unsigned)xdim) && (i >= startumost[j]) && (i < startdmost[j]))
                 drawpixel_safe((void *) (j+p), col);
             plc += inc; p += ylookup[1];
         }
