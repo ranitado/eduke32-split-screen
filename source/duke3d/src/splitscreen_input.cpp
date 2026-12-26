@@ -1018,7 +1018,7 @@ static float G_GetSplitScreenAimFrameScale(int const playerNum)
         return 1.f;
 
     double const elapsedSeconds = (double)elapsedTicks / (double)tickRate;
-    return (float)clamp<double>(elapsedSeconds * AIM_REFERENCE_FPS, 0.25, 3.0);
+    return (float)min<double>(elapsedSeconds * AIM_REFERENCE_FPS, 3.0);
 }
 
 static void G_ApplyConfiguredAimWeight(int const controllerProfile, input_t &input)
