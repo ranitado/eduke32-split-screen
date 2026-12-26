@@ -9408,7 +9408,12 @@ static int32_t Sv_WaveBosses(int32_t const wave, uint8_t *const bosses, int32_t 
             bosses[n++] = SVK_MINIOVERLORD;
     }
 
-    return n;
+    // Nuclear Winter's scripts have none of these bosses: one would only stand there, with no health.
+    int32_t there = 0;
+    for (int32_t i = 0; i < n; ++i)
+        if (G_TileHasActor(Sv_KindTile(bosses[i])))
+            bosses[there++] = bosses[i];
+    return there;
 }
 
 // "AN OVERLORD APPROACHES", "BATTLELORD AND OVERLORD APPROACH" / "WITH A MINI OVERLORD",
