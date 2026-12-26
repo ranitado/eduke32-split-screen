@@ -580,6 +580,8 @@ void Survival_DrawHud(int32_t const playerNum, int32_t const x, int32_t const y,
                            && Survival_HudBanner(playerNum, line1, line2, (int32_t)sizeof(line1));
     float line1H = v.unit * 5.5f, line2H = v.unit * 4.4f;
     float bannerY = y + height * (downCam == 2 ? 0.8f : downCam ? 0.48f : height > ydim * 3 / 4 && width > xdim * 3 / 4 ? 0.17f : 0.58f);
+    if (G_HaveSplitScreen() && g_levelTextTime > 1)  // the level's name comes first there
+        bannerY = max(bannerY, y + height * 0.5f + v.unit * 11.5f);
     float bannerW = 0.f;
     if (banner)
     {
