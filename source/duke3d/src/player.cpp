@@ -3402,7 +3402,7 @@ void P_UpdateAngles(int const playerNum, input_t &input)
     }
     int const sectorLotag = pPlayer->cursectnum != -1 ? sector[pPlayer->cursectnum].lotag : 0;
     // calculates automatic view angle for playing without a mouse
-    if (!pPlayer->aim_mode && pPlayer->on_ground && sectorLotag != ST_2_UNDERWATER && (sector[pPlayer->cursectnum].floorstat & 2))
+    if (!pPlayer->aim_mode && pPlayer->on_ground && sectorLotag != ST_2_UNDERWATER && pPlayer->cursectnum >= 0 && (sector[pPlayer->cursectnum].floorstat & 2))
     {
         // this is some kind of horse shit approximation of where the player is looking, I guess?
         vec2_t const adjustedPosition = { pPlayer->pos.x + (sintable[(fix16_to_int(pPlayer->q16ang) + 512) & 2047] >> 5),
