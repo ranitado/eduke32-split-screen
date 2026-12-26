@@ -9907,6 +9907,9 @@ static void Sv_UpdatePlayers(void)
             int32_t const turn = s_camYaw[p][0] > (2048 << 16) ? -(2048 << 16) : s_camYaw[p][0] < -(2048 << 16) ? 2048 << 16 : 0;
             s_camYaw[p][0] += turn;
             s_camYaw[p][1] += turn;
+
+            // At a low frame rate the next tic gets this input again: it turns only once.
+            inputfifo[0][p].q16avel = inputfifo[0][p].q16horz = 0;
         }
 
         // A moment of protection after coming back in a wave, until the player fires or kicks (a
