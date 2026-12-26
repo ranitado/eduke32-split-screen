@@ -910,6 +910,8 @@ static int S_PlaySoundResolved(int sndnum, int16_t const owner = -1)
 
     if (sndSlot == MAXSOUNDINSTANCES || !FX_VoiceAvailable(snd->priority))
     {
+        if (sndSlot != MAXSOUNDINSTANCES)
+            bitmap_clear(&snd->playing, sndSlot);  // S_GetSlot() took it: 8 of these and the sound was never heard again
         snd->lock--;
         return -1;
     }
@@ -1038,6 +1040,8 @@ int S_PlaySound3D(int num, int spriteNum, const vec3_t& pos)
     // the only way this should return MAXSOUNDINSTANCES is if all slots are in use by voices that haven't actually started playing yet
     if (sndSlot == MAXSOUNDINSTANCES || !FX_VoiceAvailable(snd->priority))
     {
+        if (sndSlot != MAXSOUNDINSTANCES)
+            bitmap_clear(&snd->playing, sndSlot);
 error:
         snd->lock--;
         return -1;
