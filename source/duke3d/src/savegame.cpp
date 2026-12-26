@@ -2791,6 +2791,9 @@ static void postloadplayer(int32_t savegamep)
 {
     int32_t i;
 
+    //0  (first of all: the sounds below ask it whether they can be heard)
+    calc_sector_reachability();
+
     //1
     if (g_player[myconnectindex].ps->over_shoulder_on != 0)
     {
@@ -2963,7 +2966,6 @@ static void postloadplayer(int32_t savegamep)
     }
 #endif
 
-    calc_sector_reachability();
     //Bmemset(zhit, 0, sizeof(zhit));
 }
 
