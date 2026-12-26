@@ -1528,7 +1528,7 @@ int CONFIG_ReadSetup(void)
     SCRIPT_GetNumber(ud.config.scripthandle, "Setup", "ForceSetup", &ud.setup.forcesetup);
     SCRIPT_GetNumber(ud.config.scripthandle, "Setup", "NoAutoLoad", &ud.setup.noautoload);
 
-    int32_t cachesize;
+    int32_t cachesize = 0;
     SCRIPT_GetNumber(ud.config.scripthandle, "Setup", "CacheSize", &cachesize);
 
     if (cachesize > MAXCACHE1DSIZE)
