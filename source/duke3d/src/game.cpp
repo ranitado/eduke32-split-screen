@@ -5108,8 +5108,6 @@ void G_PrintCurrentMusic(void)
     P_DoQuote(QUOTE_MUSIC, g_player[myconnectindex].ps);
 }
 
-static int32_t G_GetKeyboardMouseInputPlayer(void);
-
 void G_HandleLocalKeys(void)
 {
 //    CONTROL_ProcessBinds();
@@ -5647,12 +5645,10 @@ FAKE_F3:
         }
     }
 
-    if (I_EscapeTrigger() && G_GetAutomapMode(myconnectindex) && myplayer.newowner == -1)
+    if (I_EscapeTrigger() && G_GetAutomapMode(mapPlayer) && g_player[mapPlayer].ps->newowner == -1)
     {
         I_EscapeTriggerClear();
-        ud.last_overhead = ud.overhead_on;
-        ud.overhead_on   = 0;
-        ud.scrollmode    = 0;
+        G_CloseAutomap(mapPlayer);
         G_UpdateScreenArea();
     }
 
@@ -7080,7 +7076,7 @@ static void G_MergePrimarySplitScreenGamepadInput(input_t const &gamepadInput)
     localInput.q16horz = fix16_clamp(Blrintf(F16(128) * tanf(horizAngle * (fPI / 512.f))), F16(-256), F16(256));
 }
 
-static int32_t G_GetKeyboardMouseInputPlayer(void)
+int32_t G_GetKeyboardMouseInputPlayer(void)
 {
     int32_t const playerNum = G_GetSplitScreenKeyboardMousePlayer();
     if ((unsigned)playerNum < MAXPLAYERS && G_IsSplitScreenPlayerActive(playerNum) && g_player[playerNum].ps != nullptr)

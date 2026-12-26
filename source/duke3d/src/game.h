@@ -480,6 +480,7 @@ EDUKE32_NORETURN void G_GameExit(const char *msg = nullptr);
 void G_GameQuit(void);
 void G_GetCrosshairColor(void);
 void G_HandleLocalKeys(void);
+int32_t G_GetKeyboardMouseInputPlayer(void);  // -1: nobody
 void G_HandleSpecialKeys(void);
 void G_UpdateAppTitle(char const * const name = nullptr);
 void G_PrintGameQuotes(int32_t snum);
