@@ -134,7 +134,7 @@ Controls can be changed from the in-game menus. Player 1 settings are available 
 
 - The controller that starts the game is player 1. Other players join with `Start` on a free controller.
 - If a controller goes off, the game pauses. Its player can go on with the same controller or any free one.
-- `Player Input` chooses which player gets the keyboard/mouse or each gamepad. Player 1 can optionally use keyboard/mouse plus a gamepad.
+- `Player Input` chooses which player gets the keyboard/mouse or each gamepad.
 - With two players, `Display Setup` > `2P Split` puts the views one above the other or side by side.
 - Savegames show the player count and support split-screen cooperative sessions.
 
