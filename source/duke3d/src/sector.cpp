@@ -3310,6 +3310,10 @@ static int P_FindWall(DukePlayer_t *pPlayer, int *hitWall)
 // returns 1 if sprite i should not be considered by neartag
 static int32_t our_neartag_blacklist(int32_t spriteNum)
 {
+    // The hidden body of a player who isn't in the game (they stand at the co-op starts) is nothing to open.
+    if (sprite[spriteNum].statnum == STAT_PLAYER && sprite[spriteNum].cstat == CSTAT_SPRITE_INVISIBLE)
+        return 1;
+
     return sprite[spriteNum].picnum >= SECTOREFFECTOR__ && sprite[spriteNum].picnum <= GPSPEED__;
 }
 
