@@ -7868,6 +7868,11 @@ MAIN_LOOP_RESTART:
         }
 #endif
 
+        // The clock runs on during the tics too (a frame drawn between the actors reads the pads). The
+        // tics only catch up with the time it is now: on a slow machine the loop below would never end,
+        // and with it the wait for the next map, the menus and the window's close button.
+        auto const passClock = totalclock;
+
         if (((g_netClient || g_netServer) || (myplayer.gm & (MODE_MENU|MODE_DEMO)) == 0) && (int32_t)(totalclock - ototalclock) >= TICSPERFRAME)
         {
             do
@@ -7895,7 +7900,8 @@ MAIN_LOOP_RESTART:
                     }
 
                 }
-                while (((g_netClient || g_netServer) || (myplayer.gm & (MODE_MENU | MODE_DEMO)) == 0) && (int32_t)(totalclock - ototalclock) >= TICSPERFRAME && !g_saveRequested);
+                while (((g_netClient || g_netServer) || (myplayer.gm & (MODE_MENU | MODE_DEMO)) == 0) && (int32_t)(totalclock - ototalclock) >= TICSPERFRAME
+                       && (int32_t)(passClock - ototalclock) >= TICSPERFRAME && !g_saveRequested);
 
                 g_gameUpdateTime = timerGetFractionalTicks() - gameUpdateStartTime;
 
