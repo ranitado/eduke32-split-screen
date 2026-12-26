@@ -230,6 +230,9 @@ void engineLogCallback(void *user_data, const loguru::Message &message)
 
     UNREFERENCED_PARAMETER(user_data);
 
+    if (osd == nullptr)  // the console is gone already: the message of a fatal error (wm_msgbox())
+        return;
+
     size_t len = osd->draw.errfmtlen;
     len += Bstrlen(message.preamble);
     len += Bstrlen(message.prefix);

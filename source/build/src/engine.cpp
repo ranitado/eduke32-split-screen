@@ -6695,7 +6695,9 @@ draw_as_face_sprite:
         if (rx-1 < lx)
             return;
 
-        for (x=lx; x<=rx; x++)
+        // rx is the column after the view, not drawn below: for a view at the right edge of the
+        // screen there is no startumost/startdmost for it.
+        for (x=lx; x<=rx && x+windowxy1.x < xdim; x++)
         {
             uwall[x] = max<int>(uwall[x],startumost[x+windowxy1.x]-windowxy1.y);
             dwall[x] = min<int>(dwall[x],startdmost[x+windowxy1.x]-windowxy1.y);
@@ -10827,6 +10829,10 @@ static FORCE_INLINE uint8_t* getreachabilitybitmap(int const sectnum)
 
 int sectorsareconnected(int const sect1, int const sect2)
 {
+    // The first lights of a level come before its first picture: the view's sector is still the last level's.
+    if ((unsigned)sect1 >= (unsigned)numsectors || (unsigned)sect2 >= (unsigned)numsectors)
+        return 0;
+
     if (!reachablesectors)
         calc_sector_reachability();
 

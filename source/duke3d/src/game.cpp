@@ -7895,7 +7895,11 @@ MAIN_LOOP_RESTART:
                     }
 
                 }
-                while (((g_netClient || g_netServer) || (myplayer.gm & (MODE_MENU | MODE_DEMO)) == 0) && (int32_t)(totalclock - ototalclock) >= TICSPERFRAME && !g_saveRequested);
+                // Out of here after a few frames drawn between the actors too: they move the clock on, and a
+                // machine slower than the tics never got back to the rest of this loop (the next map, the
+                // end of a level, the window's close button).
+                while (((g_netClient || g_netServer) || (myplayer.gm & (MODE_MENU | MODE_DEMO)) == 0) && (int32_t)(totalclock - ototalclock) >= TICSPERFRAME
+                       && !g_saveRequested && g_frameCounter - framecnt < 8);
 
                 g_gameUpdateTime = timerGetFractionalTicks() - gameUpdateStartTime;
 
