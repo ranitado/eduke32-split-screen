@@ -5115,7 +5115,7 @@ void G_HandleLocalKeys(void)
 //    CONTROL_ProcessBinds();
     auto &myplayer = *g_player[myconnectindex].ps;
 
-    // The map keys are for the player with the keyboard.
+    // The map, view and run keys are for the player with the keyboard.
     int32_t const keyboardPlayer = G_GetKeyboardMouseInputPlayer();
     int32_t const mapPlayer = keyboardPlayer >= 0 ? keyboardPlayer : myconnectindex;
 
@@ -5561,12 +5561,16 @@ FAKE_F3:
         {
             CONTROL_ClearButton(gamefunc_Third_Person_View);
 
-            myplayer.over_shoulder_on = !myplayer.over_shoulder_on;
+            auto &player = *g_player[mapPlayer].ps;
+            player.over_shoulder_on = !player.over_shoulder_on;
 
-            CAMERADIST  = 0;
-            CAMERACLOCK = (int32_t) totalclock;
+            if (mapPlayer == myconnectindex)
+            {
+                CAMERADIST  = 0;
+                CAMERACLOCK = (int32_t) totalclock;
+            }
 
-            P_DoQuote(QUOTE_VIEW_MODE_OFF + myplayer.over_shoulder_on, &myplayer);
+            P_DoQuote(QUOTE_VIEW_MODE_OFF + player.over_shoulder_on, &player);
         }
 
         if (KB_UnBoundKeyPressed(sc_F8))
@@ -5655,9 +5659,12 @@ FAKE_F3:
     if (BUTTON(gamefunc_AutoRun))
     {
         CONTROL_ClearButton(gamefunc_AutoRun);
-        ud.auto_run = !G_GetLocalPlayerAlwaysRunSetting(myconnectindex);
-        ud.config.SplitScreenPlayerAlwaysRun[G_GetSplitScreenPlayerConfigIndex(myconnectindex)] = ud.auto_run;
-        P_DoQuote(QUOTE_RUN_MODE_OFF + ud.auto_run, &myplayer);
+
+        int32_t const alwaysRun = !G_GetLocalPlayerAlwaysRunSetting(mapPlayer);
+        ud.config.SplitScreenPlayerAlwaysRun[G_GetSplitScreenPlayerConfigIndex(mapPlayer)] = alwaysRun;
+        if (mapPlayer == myconnectindex)
+            ud.auto_run = alwaysRun;
+        P_DoQuote(QUOTE_RUN_MODE_OFF + alwaysRun, g_player[mapPlayer].ps);
     }
 
     if (BUTTON(gamefunc_Map) && !g_dukeMatchMode)
