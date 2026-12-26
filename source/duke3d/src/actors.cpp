@@ -1604,7 +1604,7 @@ ACTOR_STATIC void G_MovePlayers(void)
         }
 
         // Survival: a player waiting to enter has no body yet.
-        if (Survival_PlayerParked(playerNum))
+        if (pSprite->owner >= 0 && Survival_PlayerParked(playerNum))
         {
             // Its script, which asks for the button that enters, doesn't run.
             if (Survival_CheckRespawn(playerNum, TEST_SYNC_KEY(thisPlayer.input.bits, SK_OPEN)))
