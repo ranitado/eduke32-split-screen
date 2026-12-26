@@ -56,6 +56,7 @@ extern int32_t G_DisconnectSplitScreenPlayer(int32_t playerNum);
 extern int32_t G_GetSplitScreenViewport(int32_t viewIndex, splitscreen_viewport_t *viewport);
 extern int32_t G_GetAutomapMode(int32_t playerNum);
 extern void G_ToggleAutomap(int32_t playerNum);
+extern void G_CloseAutomap(int32_t playerNum);
 extern int32_t G_IsTallViewport(splitscreen_viewport_t const &viewport);
 extern int32_t G_GetTallViewportYOffset(splitscreen_viewport_t const &viewport);
 extern void G_SetConfiguredSplitScreenPlayerCount(int32_t playerCount);

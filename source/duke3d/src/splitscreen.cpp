@@ -853,6 +853,20 @@ void G_ToggleAutomap(int32_t const playerNum)
     }
 }
 
+void G_CloseAutomap(int32_t const playerNum)
+{
+    if (playerNum != myconnectindex)
+    {
+        if ((unsigned)playerNum < MAXPLAYERS)
+            g_playerAutomapMode[playerNum] = 0;
+        return;
+    }
+
+    ud.last_overhead = ud.overhead_on;
+    ud.overhead_on   = 0;
+    ud.scrollmode    = 0;
+}
+
 // The halves of the vertical two-player split. Everything that depends on the shape of a view asks this
 // and not the option.
 int32_t G_IsTallViewport(splitscreen_viewport_t const &viewport)

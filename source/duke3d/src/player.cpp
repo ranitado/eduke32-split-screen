@@ -3806,7 +3806,14 @@ void P_GetInput(int const playerNum)
         }
 
         localInput.fvel = localInput.svel = 0;
-        localInput.q16avel = localInput.q16horz = 0;
+
+        if (Survival_DownCamera(playerNum) == 1)  // down, the mouse turns the camera behind the Duke
+        {
+            localInput.q16avel = fix16_sadd(localInput.q16avel, input.q16avel);
+            localInput.q16horz = fix16_sadd(localInput.q16horz, input.q16horz);
+        }
+        else
+            localInput.q16avel = localInput.q16horz = 0;
     }
     else
     {

@@ -1018,7 +1018,7 @@ static float G_GetSplitScreenAimFrameScale(int const playerNum)
         return 1.f;
 
     double const elapsedSeconds = (double)elapsedTicks / (double)tickRate;
-    return (float)clamp<double>(elapsedSeconds * AIM_REFERENCE_FPS, 0.25, 3.0);
+    return (float)min<double>(elapsedSeconds * AIM_REFERENCE_FPS, 3.0);
 }
 
 static void G_ApplyConfiguredAimWeight(int const controllerProfile, input_t &input)
@@ -1232,8 +1232,9 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
     }
 
     auto &input = g_splitScreenLocalInputs[playerNum];
-    // Frames come more often than tics: what was pressed since the last tic must not get lost.
+    // Frames come more often than tics: what was pressed or turned since the last tic must not get lost.
     uint32_t const oldBits = input.bits, oldExtBits = input.extbits;
+    fix16_t const oldAvel = input.q16avel, oldHorz = input.q16horz;
     input       = {};
     g_splitScreenPadConnected[playerNum] = 0;
 
@@ -1412,6 +1413,9 @@ static void G_BuildSplitScreenPadInput(int const playerNum, int const controller
 
     if (!ud.recstat)
         P_UpdateAngles(playerNum, input);
+
+    input.q16avel = fix16_sadd(input.q16avel, oldAvel);
+    input.q16horz = fix16_sadd(input.q16horz, oldHorz);
 
     G_UpdatePreviousGamepadState(playerNum, state);
 }
@@ -1775,6 +1779,8 @@ void G_FillSplitScreenInputsForTic(void)
         g_splitScreenWeaponQueuedDir[playerNum] = 0;
         g_splitScreenLocalInputs[playerNum].bits = 0;
         g_splitScreenLocalInputs[playerNum].extbits = 0;
+        g_splitScreenLocalInputs[playerNum].q16avel = 0;
+        g_splitScreenLocalInputs[playerNum].q16horz = 0;
     }
 }
 

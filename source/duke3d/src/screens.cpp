@@ -1876,9 +1876,14 @@ void G_DisplayRest(int32_t smoothratio)
         }
     }
 
-    if (I_EscapeTrigger() && G_GetAutomapMode(myconnectindex) == 0
+    // In play Escape is for the player with the keyboard: it leaves their map or security camera first.
+    int32_t const keyboardPlayer = G_GetKeyboardMouseInputPlayer();
+    bool const inPlay = (g_player[myconnectindex].ps->gm & (MODE_GAME | MODE_MENU)) == MODE_GAME;
+    int32_t const escapePlayer = inPlay && keyboardPlayer >= 0 ? keyboardPlayer : myconnectindex;
+
+    if (I_EscapeTrigger() && G_GetAutomapMode(escapePlayer) == 0
         && ud.show_help == 0
-        && g_player[myconnectindex].ps->newowner == -1)
+        && g_player[escapePlayer].ps->newowner == -1)
     {
         if ((g_player[myconnectindex].ps->gm&MODE_MENU) == MODE_MENU && g_currentMenu <= MENU_MAIN_INGAME)
         {
@@ -1888,7 +1893,6 @@ void G_DisplayRest(int32_t smoothratio)
             S_PauseSounds(ud.pause_on || (ud.recstat == 2 && g_demo_paused));
         }
         else if ((g_player[myconnectindex].ps->gm&MODE_MENU) != MODE_MENU &&
-            g_player[myconnectindex].ps->newowner == -1 &&
             (g_player[myconnectindex].ps->gm&MODE_TYPE) != MODE_TYPE)
         {
             I_EscapeTriggerClear();
