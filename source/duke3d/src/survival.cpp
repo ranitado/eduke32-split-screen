@@ -183,13 +183,17 @@ static SvKindInfo_t const s_kinds[SVK_COUNT] = {
     { "Recon Patrol Vehicle", SV_CLASS_FLY, 0, 0, 0, 130 },  // flies by its own code (Sv_SteerRecon)
 };
 
+// The Pig Cop's tile as the scripts have it (Sv_FindScriptParts): Nuclear Winter's is not PIGCOP,
+// which is its Santa robot there.
+static int32_t s_pigCopTile;
+
 static int32_t Sv_KindTile(int32_t const kind)
 {
     switch (kind)
     {
         case SVK_TROOPER:
         case SVK_CAPTAIN: return LIZTROOP;
-        case SVK_PIGCOP: return PIGCOP;
+        case SVK_PIGCOP: return s_pigCopTile;
         case SVK_ENFORCER: return LIZMAN;
         case SVK_OCTABRAIN: return OCTABRAIN;
         case SVK_DRONE: return DRONE;
@@ -743,6 +747,8 @@ static int32_t Sv_ScriptAi(char const *const name, int32_t const flags)
 
 static void Sv_FindScriptParts(void)
 {
+    int32_t const pigCop = Sv_ScriptLabel("PIGCOP");
+    s_pigCopTile = pigCop > 0 && pigCop < MAXTILES && G_TileHasActor(pigCop) ? pigCop : PIGCOP;
     s_aiEnforcerJump   = Sv_ScriptAi("AILIZJUMPENEMY", jumptoplayer_bits);
     s_aiEnforcerWalk   = Sv_ScriptAi("AILIZGETENEMY", seekplayer);
     s_aiEnforcerFlee   = Sv_ScriptAi("AILIZFLEENEMY", fleeenemy);
@@ -1704,11 +1710,11 @@ static void Sv_BuildNavData(void)
 
     // Walkers: troopers, pig cops and the small bosses (taller: the room they need). Their steps
     // are the troopers' and pig cops' (78 px at repeat 40, about 0.87 m with the margin).
-    int32_t const walkLow = min(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40));
+    int32_t const walkLow = min(halfHeight(LIZTROOP, 40), halfHeight(s_pigCopTile, 40));
     auto halfWidth = [](int32_t const tile, int32_t const repeat) -> int32_t { return tilesiz[tile].x * repeat / 10; };
     s_classInfo[SV_CLASS_WALK].radius = 192;
-    s_classInfo[SV_CLASS_WALK].halfW  = max(halfWidth(LIZTROOP, 40), halfWidth(PIGCOP, 40));
-    s_classInfo[SV_CLASS_WALK].halfH  = max(max(halfHeight(LIZTROOP, 40), halfHeight(PIGCOP, 40)), max(halfHeight(BOSS1, 40), halfHeight(BOSS3, 40)));
+    s_classInfo[SV_CLASS_WALK].halfW  = max(halfWidth(LIZTROOP, 40), halfWidth(s_pigCopTile, 40));
+    s_classInfo[SV_CLASS_WALK].halfH  = max(max(halfHeight(LIZTROOP, 40), halfHeight(s_pigCopTile, 40)), max(halfHeight(BOSS1, 40), halfHeight(BOSS3, 40)));
     s_classInfo[SV_CLASS_WALK].stepH  = walkLow;
     s_classInfo[SV_CLASS_WALK].hopH   = SV_HOP_RISE;
     s_classInfo[SV_CLASS_WALK].jumpH  = 0;
@@ -1749,7 +1755,7 @@ static void Sv_BuildNavData(void)
               (s_classInfo[c].hopH > 0 ? s_classInfo[c].stepH + s_classInfo[c].hopH - 1280 : 0) / (16.0 * SV_METER), s_classInfo[c].jumpH / (16.0 * SV_METER));
 
     // Each enemy's height as drawn at repeat 40 (where the marks go): for the log.
-    int32_t const drawnTiles[] = { LIZTROOP, PIGCOP, LIZMAN, OCTABRAIN, DRONE, COMMANDER, NEWBEAST, BOSS1, BOSS2, BOSS3, BOSS4 };
+    int32_t const drawnTiles[] = { LIZTROOP, s_pigCopTile, LIZMAN, OCTABRAIN, DRONE, COMMANDER, NEWBEAST, BOSS1, BOSS2, BOSS3, BOSS4 };
     for (int32_t const tile : drawnTiles)
         SVLOG(1, "tile %d: %d x %d, y offset %d: drawn %d z high at repeat 40\n", tile, tilesiz[tile].x, tilesiz[tile].y, picanm[tile].yofs,
               (tilesiz[tile].y + picanm[tile].yofs) * 40 * 4);
@@ -3958,13 +3964,13 @@ void Survival_ReconPilot(int32_t const reconSprite)
         return;
     int32_t const savedMonstersOff = ud.monsters_off;
     ud.monsters_off = 0;
-    int32_t const spriteNum = A_Spawn(reconSprite, PIGCOP);
+    int32_t const spriteNum = A_Spawn(reconSprite, s_pigCopTile);
     ud.monsters_off = savedMonstersOff;
     // (If it can't be counted here, Sv_AdoptStrays counts it.)
     if ((unsigned)spriteNum >= MAXSPRITES || s_enemySlot[spriteNum] >= 0 || s_enemyCount >= SV_MAX_ENEMIES)
         return;
     spritetype const *const s = &sprite[spriteNum];
-    if (s->picnum != PIGCOP || (s->statnum != STAT_ACTOR && s->statnum != STAT_ZOMBIEACTOR))
+    if (s->picnum != s_pigCopTile || (s->statnum != STAT_ACTOR && s->statnum != STAT_ZOMBIEACTOR))
         return;
     if (s->statnum == STAT_ZOMBIEACTOR)
         changespritestat(spriteNum, STAT_ACTOR);
@@ -11575,7 +11581,7 @@ int32_t Survival_RefuseAi(int32_t const spriteNum, int32_t const ai)
 int32_t Survival_LyingPigGetsUp(int32_t const spriteNum)
 {
     auto const pSprite = &sprite[spriteNum];
-    if (pSprite->picnum != PIGCOP || s_actionPigLying <= 0 || AC_ACTION_ID(actor[spriteNum].t_data) != s_actionPigLying)
+    if (pSprite->picnum != s_pigCopTile || s_actionPigLying <= 0 || AC_ACTION_ID(actor[spriteNum].t_data) != s_actionPigLying)
         return 0;
     auto const pPlayer = g_player[A_FindPlayer(pSprite, nullptr)].ps;
     return !cansee(pSprite->x, pSprite->y, pSprite->z - (24 << 8), pSprite->sectnum, pPlayer->pos.x, pPlayer->pos.y, pPlayer->pos.z, pPlayer->cursectnum);
