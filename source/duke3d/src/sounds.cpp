@@ -1107,9 +1107,13 @@ void S_StopEnvSound(int soundNum, int spriteNum)
                 Bassert(spriteNum == -1 || voice.handle > FX_Ok);
                 if (EDUKE32_PREDICT_FALSE(spriteNum >= 0 && voice.handle <= FX_Ok))
                     LOG_F(ERROR, "Invalid voice for sound #%d index #%d! (%d)", soundNum, j, voice.handle);
-                else if (FX_SoundValidAndActive(voice.handle))
+                else
+                {
+                    // Paused sounds too (a menu that opens in the middle of a game tic): they don't count
+                    // as active, and waiting for one to end by itself hung the game.
                     FX_StopSound(voice.handle);
-                else S_Cleanup();
+                    S_Cleanup();
+                }
                 break;
             }
         }
