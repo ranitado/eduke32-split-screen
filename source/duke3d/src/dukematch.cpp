@@ -163,9 +163,10 @@ static int32_t s_matchTics;         // game tics played in the current match
 static int32_t s_matchOver;
 static int32_t s_matchOverTics;
 static int32_t s_matchWinner = -1;  // -1: draw
-static int32_t s_nextLevel;         // the map after this match, for the results page
+static int32_t s_nextLevel;         // chosen when the match ends: it takes a look at the files of every map
 static int32_t s_pendingNextMap;
 static int32_t s_lives[MAXPLAYERS];
+static int32_t s_deaths[MAXPLAYERS];  // by others (the count in frags[][] is a byte)
 static int32_t s_scoreboardHeld[MAXPLAYERS];
 static int32_t s_humanFireWasDown[MAXPLAYERS];
 static int32_t s_deadTics[MAXPLAYERS];
@@ -3181,7 +3182,7 @@ int32_t DukeMatch_GetDeaths(int32_t const playerNum)
     if ((unsigned)playerNum >= MAXPLAYERS || g_player[playerNum].ps == nullptr)
         return 0;
 
-    return g_player[playerNum].frags[playerNum] + g_player[playerNum].ps->fraggedself;
+    return s_deaths[playerNum] + g_player[playerNum].ps->fraggedself;
 }
 
 int32_t DukeMatch_LivesLeft(int32_t const playerNum)
@@ -3304,7 +3305,7 @@ static void DukeMatch_EndMatch(char const *const reason)
 
     s_matchOver = 1;
     s_matchOverTics = 0;
-    s_nextLevel = DukeMatch_NextLevel(g_redSplitDukeMatchLevel);  // opens every map file: not in every frame
+    s_nextLevel = DukeMatch_NextLevel(g_redSplitDukeMatchLevel);
 
     for (int32_t TRAVERSE_CONNECT(i))
         if (g_player[i].ps != nullptr && g_player[i].ps->ftq == QUOTE_DEAD)
@@ -3354,6 +3355,7 @@ void DukeMatch_Frag(int32_t const killer, int32_t const victim)
         ++g_player[killer].ps->frag;
         ++g_player[killer].frags[victim];
         ++g_player[victim].frags[victim];  // deaths
+        ++s_deaths[victim];
         DukeMatch_KillQuotes(killer, victim);
     }
     else
@@ -3873,6 +3875,8 @@ void DukeMatch_StartMatch(dukematch_options_t options, int32_t const samePlayers
     ud.m_respawn_items = 1;
     ud.m_respawn_inventory = 1;
     ud.overhead_on = ud.last_overhead = 0;
+    // The cheats of a campaign don't come along: they would be the bots' too, and nobody could die.
+    ud.god = ud.noclip = ud.cashman = 0;
 
     if (!samePlayers)
     {
@@ -3901,6 +3905,7 @@ void DukeMatch_OnLevelEntered(void)
     s_lastStatusSecond = 0;
     Bmemset(s_scoreboardHeld, 0, sizeof(s_scoreboardHeld));
     Bmemset(s_humanFireWasDown, 0, sizeof(s_humanFireWasDown));
+    Bmemset(s_deaths, 0, sizeof(s_deaths));
     Bmemset(s_deadTics, 0, sizeof(s_deadTics));
     Bmemset(s_wantsRespawn, 0, sizeof(s_wantsRespawn));
     Bmemset(s_botFireTics, 0, sizeof(s_botFireTics));
@@ -4119,6 +4124,7 @@ void DukeMatch_OnHumanJoined(int32_t const playerNum)
     Bmemset(g_player[playerNum].frags, 0, sizeof(g_player[playerNum].frags));
     for (int32_t i = 0; i < MAXPLAYERS; ++i)
         g_player[i].frags[playerNum] = 0;
+    s_deaths[playerNum] = 0;
 
     // Survivor: s_lives keeps what whoever played there had left (all of them if nobody did), so that leaving and coming
     // back gives no new lives. Someone who was out comes back with the last one.
@@ -4334,7 +4340,7 @@ void DukeMatch_MainLoopUpdate(void)
     {
         s_pendingNextMap = 0;
         dukematch_options_t options = g_dukeMatchOptions;
-        options.level = DukeMatch_NextLevel(options.level);
+        options.level = s_nextLevel;
         DMLOG(1, "next map: %s\n", DukeMatch_LevelName(options.level));
         DukeMatch_StartMatch(options, 1);
         return;

@@ -1593,6 +1593,14 @@ ACTOR_STATIC void G_MovePlayers(void)
         auto &     thisPlayer = g_player[playerNum];
         auto const pPlayer    = thisPlayer.ps;
 
+        // Nobody plays with this body: they left, or never joined. It stays hidden, its script would show it again
+        // (thawing, growing back). A holoduke has no owner.
+        if (thisPlayer.playerquitflag == 0 && pSprite->owner >= 0)
+        {
+            spriteNum = nextSprite;
+            continue;
+        }
+
         // Survival: a player waiting to enter has no body yet.
         if (Survival_PlayerParked(playerNum))
         {

@@ -417,6 +417,8 @@ static void G_SetupJoinedSplitScreenPlayer(int32_t const playerNum)
 
     P_ResetPlayer(playerNum);  // (this gives a match's access cards too)
     P_ResetMultiPlayer(playerNum);
+    // Whatever the body was doing when somebody left it (frozen, shrunk...) is over.
+    Bmemset(actor[g_player[playerNum].ps->i].t_data, 0, sizeof(actor[0].t_data));
     Bmemset(g_player[playerNum].frags, 0, sizeof(g_player[playerNum].frags));
     g_playerAutomapMode[playerNum] = 0;
     g_player[playerNum].ps->actors_killed = 0;
@@ -733,6 +735,7 @@ int32_t G_DisconnectSplitScreenPlayer(int32_t const playerNum)
             pPrimary->customexitsound = pDisconnected->customexitsound;
         }
         pDisconnected->timebeforeexit = 0;
+        pDisconnected->holoduke_on = -1;  // (takes it out of the level)
     }
 
     for (int i = viewIndex; i + 1 < g_splitScreenActivePlayerCount; ++i)

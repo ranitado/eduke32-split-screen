@@ -603,6 +603,8 @@ void G_PrintGameQuotes(int32_t snum)
 
 // The kill messages of all players share two quotes, so each split-screen view keeps its own text.
 static char s_killQuote[MAXPLAYERS][64];
+// So do the pick-ups and the other texts written when they are needed (QUOTE_RESERVED4).
+static char s_ownQuote[MAXPLAYERS][MAXQUOTELEN];
 
 void P_DoKillQuote(int32_t quoteNum, int32_t playerNum)
 {
@@ -616,6 +618,9 @@ static char const *G_GetViewportQuoteText(int32_t const playerNum)
 
     if ((quoteNum == QUOTE_RESERVED || quoteNum == QUOTE_RESERVED2) && s_killQuote[playerNum][0] != '\0')
         return s_killQuote[playerNum];
+
+    if (quoteNum == QUOTE_RESERVED4 && s_ownQuote[playerNum][0] != '\0')
+        return s_ownQuote[playerNum];
 
     // Only this player comes back; the game's own text says that the level starts again.
     if (quoteNum == QUOTE_DEAD && Bstrstr(apStrings[QUOTE_DEAD], "RESTART LEVEL") != nullptr)
@@ -723,6 +728,11 @@ void P_DoQuote(int32_t q, DukePlayer_t *p)
 
     if (p->fta > 0 && q != QUOTE_RESERVED && q != QUOTE_RESERVED2)
         if (p->ftq == QUOTE_RESERVED || p->ftq == QUOTE_RESERVED2) return;
+
+    if (q == QUOTE_RESERVED4)
+        for (int i = 0; i < MAXPLAYERS; ++i)
+            if (g_player[i].ps == p)
+                Bstrncpyz(s_ownQuote[i], apStrings[q], sizeof(s_ownQuote[i]));
 
     p->fta = 100;
 
