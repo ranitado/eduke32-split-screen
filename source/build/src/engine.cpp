@@ -10829,6 +10829,10 @@ static FORCE_INLINE uint8_t* getreachabilitybitmap(int const sectnum)
 
 int sectorsareconnected(int const sect1, int const sect2)
 {
+    // The first lights of a level come before its first picture: the view's sector is still the last level's.
+    if ((unsigned)sect1 >= (unsigned)numsectors || (unsigned)sect2 >= (unsigned)numsectors)
+        return 0;
+
     if (!reachablesectors)
         calc_sector_reachability();
 
