@@ -257,7 +257,8 @@ static int32_t G_FindSplitScreenPlayerSprite(int32_t const playerNum)
 {
     for (int32_t spriteNum = headspritestat[STAT_PLAYER]; spriteNum >= 0; spriteNum = nextspritestat[spriteNum])
     {
-        if (sprite[spriteNum].picnum == APLAYER && sprite[spriteNum].yvel == playerNum)
+        // (a holoduke has no owner)
+        if (sprite[spriteNum].picnum == APLAYER && sprite[spriteNum].yvel == playerNum && sprite[spriteNum].owner >= 0)
             return spriteNum;
     }
 
@@ -550,6 +551,12 @@ void G_SplitScreenGameLoaded(void)
 
     for (int playerNum = 0; playerNum < MAX_LOCAL_SPLITSCREEN_PLAYERS; ++playerNum)
     {
+        // Up to v0.7, a level with fewer starts than players left the others without a body: they fell forever.
+        // Such a player enters as if he joined now.
+        if (playerNum != myconnectindex && G_IsSplitScreenPlayerActive(playerNum) && g_player[playerNum].ps != nullptr
+            && ((unsigned)g_player[playerNum].ps->i >= MAXSPRITES || sprite[g_player[playerNum].ps->i].statnum != STAT_PLAYER))
+            G_SetupJoinedSplitScreenPlayer(playerNum);
+
         int32_t const spriteNum = G_FindSplitScreenPlayerSprite(playerNum);
         if (spriteNum < 0 || g_player[playerNum].ps == nullptr || g_player[playerNum].ps->i != spriteNum)
             continue;
