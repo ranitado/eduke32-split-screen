@@ -180,6 +180,20 @@ static int32_t G_GetTallViewWeaponScale(int32_t const playerNum)
     return scale(xdim, 700, viewport.width * 8);
 }
 
+// How far right (in the view's 320 units) a weapon goes in a tall view so that its barrel still leads to the crosshair:
+// at single player's distance from the middle, and a bit more because the smaller weapon ends lower.
+static int32_t G_GetTallViewWeaponXOffset(int32_t const playerNum, int32_t const drawBits)
+{
+    int32_t const tallScale = G_GetTallViewWeaponScale(playerNum);
+    if (tallScale == 100)
+        return 0;
+
+    int32_t const fromMiddle = 32 + ((drawBits & RS_ALIGN_R) ? scale(120, xdim, ydim) - 160 : 0);
+    int32_t const lower      = hudweap.cur == RPG_WEAPON ? 18 : 8;
+
+    return scale(fromMiddle, tallScale - 100, 100) + lower;
+}
+
 static int32_t G_GetRpgAspectXOffsetPixels(int32_t const playerNum, int32_t const fourThreeOffset, int32_t const widescreenOffset)
 {
     int32_t viewportWidth = xdim;
@@ -2151,6 +2165,7 @@ static void G_DrawTileScaled(int drawX, int drawY, int tileNum, int drawShade, i
 
     int drawYOffset = 0;
     int drawXOffset = 192<<16;
+    int tallXOffset = 0;
     int const restoreid = guniqhudid;
 
     guniqhudid = G_GetSplitScreenScopedHudUniqueId(uniqueID);
@@ -2168,6 +2183,8 @@ static void G_DrawTileScaled(int drawX, int drawY, int tileNum, int drawShade, i
                 drawXOffset = 160<<16;
                 drawBits &= ~DRAWEAP_CENTER;
             }
+            else
+                tallXOffset = G_GetTallViewWeaponXOffset(screenpeek, drawBits) << 16;
             break;
     }
 
@@ -2178,7 +2195,7 @@ static void G_DrawTileScaled(int drawX, int drawY, int tileNum, int drawShade, i
     if (videoGetRenderMode() >= REND_POLYMOST && usemodels && md_tilehasmodel(tileNum,drawPal) >= 0)
         drawYOffset += (224<<16)-weapsc(224<<16);
 #endif
-    rotatesprite(weapsc(drawX<<16) + (drawXOffset-weapsc(drawXOffset)),
+    rotatesprite(weapsc(drawX<<16) + (drawXOffset-weapsc(drawXOffset)) + tallXOffset,
                  weapsc((drawY<<16) + g_dts_yadd) + ((200<<16)-weapsc(200<<16)) + drawYOffset,
                  weapsc(65536L),drawAng,tileNum,drawShade,drawPal,(2|drawBits),
                  wx[0],wy[0], wx[1],wy[1]);
@@ -2656,13 +2673,7 @@ void P_DisplayWeapon(void)
                 weaponX -= 94;
 
                 if (G_GetTallViewWeaponScale(screenpeek) != 100)
-                {
-                    int const tallScale = G_GetTallViewWeaponScale(screenpeek);
-
-                    // Single player's place: the scaling around x = 192 would push it off the right edge.
-                    weaponX += G_GetRpgAspectXOffsetPixels(screenpeek, 68, 18)
-                               + (32 + scale(120, xdim, ydim) - 160) * (tallScale - 100) / tallScale;
-                }
+                    weaponX += G_GetRpgAspectXOffsetPixels(screenpeek, 68, 18);
                 else if (G_HaveSplitScreen())
                 {
                     int const widescreenOffset = 8 + G_GetSplitScreenSmallViewportRpgXOffsetPixels(screenpeek)
