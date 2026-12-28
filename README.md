@@ -104,7 +104,7 @@ need their files from your own copy. Megaton Edition has them in
      put them in `DukeSplitScreen` on the USB drive and start the game. Subfolders are ignored.
 2. In the game choose **New Game**, then **Single Player** or **Cooperative** (and the number of
    players), then **Extra Content**, the add-on and the skill. The game restarts with the add-on
-   loaded and starts it. From then on **New Game** > **Duke Match** offers the add-on's maps.
+   loaded and starts it. From then on **New Game** > **Duke Match** also offers the add-on's maps, after the main game's.
 
 An add-on whose files are missing is greyed out, and selecting it says which file to add.
 

@@ -7082,7 +7082,7 @@ static int32_t Menu_GetLevelThumbnailTile(int32_t const volumeNum, int32_t const
             tile = 20100 + levelNum;
         break;
     case ADDON_CARIBBEAN:
-        if (volumeNum == 2)
+        if (volumeNum == 2 && levelNum < 8) // the main game's after these
             tile = 20120 + levelNum;
         else if (volumeNum == 1 && levelNum < 4) // its Duke Match maps
             tile = 20140 + levelNum;
