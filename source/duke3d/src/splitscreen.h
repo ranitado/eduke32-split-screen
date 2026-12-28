@@ -30,7 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // Raise by one for every published Windows build, also when only the files of an existing
 // release are replaced, and put the same number in the GitHub release title as "(build N)".
 // The update check offers a release of the same version when its build number is higher.
-#define SPLITSCREEN_MOD_BUILD 1
+#define SPLITSCREEN_MOD_BUILD 2
 
 typedef struct splitscreen_viewport_s
 {
