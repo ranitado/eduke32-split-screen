@@ -42,7 +42,7 @@ int32_t g_dukeMatchBotPlay  = 0;  // the bot AI also plays the human slots (soak
 static int32_t const g_dukeMatchStatusSeconds = 10;
 
 // The maps of the automatic rotation, best first: the ones where bots get around well. Every other
-// map can be chosen too, but the rotation never goes to it. An add-on has its own list.
+// map can be chosen too, but the rotation never goes to it. An add-on's own maps come after these.
 static int16_t const s_dukeMatchLevels[] =
 {
     DM_MAP(3, 9),  DM_MAP(1, 1), DM_MAP(2, 11), DM_MAP(1, 8), DM_MAP(4, 2), DM_MAP(3, 8), DM_MAP(3, 4),
@@ -3761,11 +3761,25 @@ int32_t DukeMatch_LevelExists(int32_t const levelNum)
     return 1;
 }
 
-// The maps of the rotation that this copy of the game has; every map if it has none of them.
+// An add-on puts its own maps in the place of some of the main game's.
+static int32_t DukeMatch_MainGameLevel(int32_t const levelNum)
+{
+    int32_t const volumeNum = levelNum / MAXLEVELS;
+    if (g_addonNum == ADDON_NWINTER && volumeNum == 1)
+        return 0;  // (under the same file names)
+
+    char filename[16];
+    Bsnprintf(filename, sizeof(filename), "E%dL%d.map", volumeNum + 1, levelNum % MAXLEVELS + 1);
+    char const *const name = g_mapInfo[levelNum].filename;
+    return g_addonNum == ADDON_NONE || (name != nullptr && Bstrcasecmp(name[0] == '/' ? name + 1 : name, filename) == 0);
+}
+
+// The maps of the rotation that this copy of the game has, the main game's before the loaded add-on's; every
+// map if it has none of them.
 int32_t DukeMatch_Rotation(int16_t *const levels, int32_t const maxLevels)
 {
-    int16_t const *list = s_dukeMatchLevels;
-    int32_t listCount = ARRAY_SIZE(s_dukeMatchLevels);
+    int16_t const *list = nullptr;
+    int32_t listCount = 0;
     switch (g_addonNum)
     {
         case ADDON_DUKEDC:    list = s_dukeMatchLevelsDC;   listCount = ARRAY_SIZE(s_dukeMatchLevelsDC); break;
@@ -3774,6 +3788,10 @@ int32_t DukeMatch_Rotation(int16_t *const levels, int32_t const maxLevels)
     }
 
     int32_t count = 0;
+    for (int32_t const level : s_dukeMatchLevels)
+        if (count < maxLevels && DukeMatch_MainGameLevel(level) && DukeMatch_LevelExists(level))
+            levels[count++] = level;
+
     for (int32_t i = 0; i < listCount && count < maxLevels; ++i)
         if (DukeMatch_LevelExists(list[i]))
             levels[count++] = list[i];

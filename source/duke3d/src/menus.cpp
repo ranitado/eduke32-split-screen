@@ -7295,8 +7295,8 @@ static void Menu_DrawLevelSetup(vec2_t const origin, int32_t const mapNum)
     Menu_DrawReplayLevelArrow(origin.x + (LEVELSETUP_RIGHT_X<<16), origin.y + ((LEVELSETUP_MAP_Y + 7)<<16), 1);
 }
 
-// The Duke Match map row: the maps of the match rotation, the best ones first, then the others of the loaded
-// game or add-on. Only maps that are there to play.
+// The Duke Match map row: the maps of the match rotation (the main game's, then the loaded add-on's), the best
+// ones first, then the others of the loaded game or add-on. Only maps that are there to play.
 static int32_t Menu_ListDukeMatchMaps(char const ** const names, int32_t * const values)
 {
     int16_t rotation[MAXLEVELS];

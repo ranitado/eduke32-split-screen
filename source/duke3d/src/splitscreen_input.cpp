@@ -917,10 +917,11 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     if (entryCount <= 0)
         return;
 
-    // The longest line, "Auto aim: Hitscan only", must fit: in a tall or square view the width sets the text's size.
-    int const scaleHeight = min(viewport.height, viewport.width * 9 / 16);
-    int32_t const viewportScale = min<int32_t>(divscale16(viewport.width, 320), divscale16(scaleHeight, 200));
-    int32_t const textScale = clamp<int32_t>(scale(viewportScale, 3, 2), 98304, 196608);
+    // As large as the longest line, "Auto aim: Hitscan only" (232 wide), and the longest page (128 high) allow;
+    // the small views of three and four players keep more room around it.
+    bool const twoViews = G_GetSplitScreenPlayerCount() == 2;
+    int32_t const textScale = max<int32_t>(98304, min<int32_t>(divscale16(viewport.width, twoViews ? 248 : 320),
+                                                               divscale16(viewport.height, twoViews ? 136 : 180)));
     int32_t const textZoom = mulscale16(MF_Redfont.zoom, textScale);
     int const lineHeight = max<int>(18, mulscale16(18 << 16, textScale) >> 16);
     int const titleHeight = max<int>(22, mulscale16(22 << 16, textScale) >> 16);
@@ -936,7 +937,7 @@ static void G_DrawSplitScreenConfigMenuForPlayer(int const viewIndex, int const 
     int const y1 = viewport.y;
     int const x2 = viewport.x + viewport.width - 1;
     int const y2 = viewport.y + viewport.height - 1;
-    int const lineX = min<int>(boxX + 128, x2 - (mulscale16(232 << 16, textScale) >> 16));
+    int const lineX = max<int>(x1 + 4, x1 + (viewport.width - (mulscale16(232 << 16, textScale) >> 16)) / 2);
 
     G_DrawSplitScreenConfigMenuDim(viewport);
 
